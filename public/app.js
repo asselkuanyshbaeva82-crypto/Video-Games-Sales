@@ -248,20 +248,18 @@ async function gamesPage() {
 }
 async function dataPage() {
   RICH = true;
-  const [d, a, g, top] = await Promise.all([api('games?' + gq()), api('about'), api('genres?' + qs()), api('games?' + qs({ sort: 'global', dir: 'desc', limit: 3 }))]);
+  const [d, a, g] = await Promise.all([api('games?' + gq()), api('about'), api('genres?' + qs())]);
   return () => {
     const rows = g.rows || [], sum = k => rows.reduce((t, r) => t + (r[k] || 0), 0), tot = sum('sales') || 1;
     const kp = [['Records in database', f(a.records, 0), '', 'table', 'p'], ['Matching current filters', f(d.total, 0), 'id="kpi-match"', 'sliders', 'b'], ['Missing release year', f(a.missingYears, 0), '', 'alert', 'o'], ['Missing publisher', f(a.missingPublishers, 0), '', 'building', 'c']];
-    const podium = top.rows.map((r, i) => `<div class="pod p${i + 1}"><span class="pn">#${i + 1}</span><small>${esc(r.platform)} · ${r.year ?? '—'} · ${esc(r.genre)}</small><b>${esc(r.title)}</b><div class="pv">${fM(r.global)}</div>${mix(r)}<em>${esc(r.publisher)}</em></div>`).join('');
     app.innerHTML = '<div class="page">' + head('Data Explorer', 'Record-level access to the imported dataset with multi-column filtering and CSV export.',
       `<a class="btn primary" id="export" href="/api/export.csv?${qs({ q: TS.q, sort: TS.sort, dir: TS.dir })}">${icon('download', 16)}Export CSV</a>`) + filterBar() +
       `<div class="kpis">${kp.map(([l, v, id, ic, t]) => `<div class="card kpi dx"><small>${l}</small><b ${id}>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
-      (top.rows.length ? `<div class="podium">${podium}</div>
-        <div class="two dxc"><section class="card"><header><h3>Genre mix</h3><p>Share of sales in the current selection</p></header><div class="body">${chartBox('d1', 230)}</div></section>
+      (rows.length ? `<div class="two dxc"><section class="card"><header><h3>Genre mix</h3><p>Share of sales in the current selection</p></header><div class="body">${chartBox('d1', 230)}</div></section>
         <section class="card"><header><h3>Regional split</h3><p>Where the selected games sold</p></header><div class="body regs">${[['North America', 'na'], ['Europe', 'eu'], ['Japan', 'jp'], ['Other', 'other']].map(([l, k], i) =>
           `<div class="rg"><span><i style="background:${REGC[i]}"></i>${l}</span><div class="rgbar"><i style="width:${sum(k) / tot * 100}%;background:${REGC[i]}"></i></div><b>${fM(sum(k))}</b><small>${pct(sum(k) / tot * 100)}</small></div>`).join('')}</div></section></div>` : '') +
       `<div class="warn">${icon('alert', 18)}<span>Missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
-    if (top.rows.length) donut('d1', rows.map(r => r.name), rows.map(r => r.sales));
+    if (rows.length) donut('d1', rows.map(r => r.name), rows.map(r => r.sales));
   };
 }
 
@@ -270,7 +268,8 @@ async function about() {
   const cols = [['Rank', 'Integer', 'Overall ranking of the game by global sales in the original file.'], ['Name', 'Text', 'Title of the game.'], ['Platform', 'Text', 'Platform the game was released on (e.g. Wii, PS3, X360).'], ['Year', 'Integer', 'Year of release. Blank for a small number of rows in the source file.'], ['Genre', 'Text', 'Genre of the game (e.g. Sports, Action, Role-Playing).'], ['Publisher', 'Text', 'Publisher of the game. Blank for a small number of rows in the source file.'], ['NA_Sales', 'Decimal', 'North American sales, in millions of units.'], ['EU_Sales', 'Decimal', 'European sales, in millions of units.'], ['JP_Sales', 'Decimal', 'Japanese sales, in millions of units.'], ['Other_Sales', 'Decimal', 'Sales in the rest of the world, in millions of units.'], ['Global_Sales', 'Decimal', 'Total worldwide sales, in millions of units.']];
   const reg = { NA_Sales: 0, EU_Sales: 1, JP_Sales: 2, Other_Sales: 3 };
   const cov = (miss) => a.records ? Math.max(0, 100 - miss / a.records * 100) : 0;
-  const covRow = (l, miss) => `<div class="cov"><span>${l}</span><div class="covbar"><i style="width:${cov(miss)}%"></i></div><b>${pct(cov(miss))}</b><small>${f(miss, 0)} missing</small></div>`;
+  const covRow = (l, miss, c) => `<div class="cov" style="--c:${c}"><span>${l}</span><div class="covbar"><i style="width:${cov(miss)}%"></i></div><b>${pct(cov(miss))}</b><small>${f(miss, 0)} missing</small></div>`;
+  const nt = ['p', 'b', 'o', 'c'];
   const notes = [['info', 'Missing is not zero', 'A blank cell in the source file (mostly release year and publisher) is stored as an empty value. A sales value of 0.00 means the title genuinely recorded no sales in that market.'],
     ['sliders', 'Rounded regional totals', 'Regional totals may differ slightly from the global column because the original file rounds each figure independently.'],
     ['game', 'Coverage', 'The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.'],
@@ -281,10 +280,10 @@ async function about() {
         <div class="abmeta"><span class="fchip">${icon('file', 14)}${esc(a.file)}</span><span class="fchip">${f(a.records, 0)} records · ${a.attributes} attributes</span></div></div>
         <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></section>
       <div class="kpis">${[['Records detected', f(a.records, 0), 'table', 'p'], ['Attributes', a.attributes, 'sliders', 'b'], ['Missing years', f(a.missingYears, 0), 'alert', 'o'], ['Missing publishers', f(a.missingPublishers, 0), 'building', 'c']]
-        .map(([l, v, ic, t]) => `<div class="card kpi dx"><small>${l}</small><b>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
-      card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears)}${covRow('Publisher', a.missingPublishers)}</div>`) +
+        .map(([l, v, ic, t]) => `<div class="card kpi dx abk k-${t}"><small>${l}</small><b>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
+      card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears, '#7c3aed')}${covRow('Publisher', a.missingPublishers, '#10b981')}</div>`) +
       card('Column definitions', 'All sales figures are measured in millions of units', `<div class="coldefs">${cols.map(([n, t, d]) => `<div class="cdef"><div class="cdh"><code>${reg[n] != null ? `<i class="rdot" style="background:${REGC[reg[n]]}"></i>` : ''}${n}</code><span class="ty ty-${t}">${t}</span></div><p>${d}</p></div>`).join('')}</div>`) +
-      `<div class="notes">${notes.map(([ic, t, d]) => `<div class="card note"><i class="ico t-p">${icon(ic, 18)}</i><div><b>${t}</b><p>${d}</p></div></div>`).join('')}</div></div>`;
+      `<div class="notes">${notes.map(([ic, t, d], i) => `<div class="card note n-${nt[i]}"><i class="ico t-${nt[i]}">${icon(ic, 18)}</i><div><b>${t}</b><p>${d}</p></div></div>`).join('')}</div></div>`;
   };
 }
 
