@@ -210,10 +210,23 @@ const SORTS = [['rank', 'rank'], ['title', 'name'], ['platform', 'platform'], ['
 const GCOLS = [['rank', 'Rank'], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'], ['na', 'NA', 1], ['eu', 'EU', 1], ['jp', 'JP', 1], ['other', 'Other', 1], ['global', 'Global', 1]];
 const PER = 25;
 const gq = () => qs({ q: TS.q, sort: TS.sort, dir: TS.dir, page: TS.page, limit: PER });
-const gHead = () => GCOLS.map(([k, h, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
-const gRows = d => d.rows.map(r => `<tr><td>${r.rank}</td><td class="strong nm">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${r.year ?? '—'}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td>
+const gHead = () => RICH ? richHead() : GCOLS.map(([k, h, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
+let RICH = false;
+const REGC = ['#7c3aed', '#3b5bdb', '#4a9fe0', '#e8a33d'];
+const gcol = g => COLORS[Math.max(0, (OPTS ? OPTS.genres : []).indexOf(g)) % COLORS.length];
+const pcol = p => { let h = 0; for (const c of String(p)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 70% 42%)`; };
+const medal = n => n <= 3 ? `<span class="rk r${n}">${n}</span>` : `<span class="rk">${n}</span>`;
+const mix = r => { const t = (r.na || 0) + (r.eu || 0) + (r.jp || 0) + (r.other || 0) || 1; return `<div class="mix" title="NA ${fM(r.na)} · EU ${fM(r.eu)} · JP ${fM(r.jp)} · Other ${fM(r.other)}">${[r.na, r.eu, r.jp, r.other].map((v, i) => `<i style="width:${(v || 0) / t * 100}%;background:${REGC[i]}"></i>`).join('')}</div>`; };
+const richRows = d => { const mx = Math.max(...d.rows.map(r => r.global || 0), 0.01); return d.rows.map(r => `<tr><td>${medal(r.rank)}</td><td class="strong nm">${esc(r.title)}</td>
+  <td><span class="plat" style="--c:${pcol(r.platform)}">${esc(r.platform)}</span></td><td class="muted">${r.year ?? '—'}</td><td><span class="gpill" style="--c:${gcol(r.genre)}">${esc(r.genre)}</span></td><td class="muted">${esc(r.publisher)}</td>
+  <td class="mixc">${mix(r)}</td><td class="gl"><div class="glbar"><i style="width:${(r.global || 0) / mx * 100}%"></i></div><b>${fM(r.global)}</b></td></tr>`).join('') ||
+  '<tr><td colspan="8" class="muted center">No games match the current search and filters.</td></tr>'; };
+const richHead = () => [['rank', 'Rank'], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'], [null, 'Regional mix'], ['global', 'Global', 1]]
+  .map(([k, h, n]) => `<th ${k ? `data-sort="${k}"` : ''} class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
+const gRows0 = d => d.rows.map(r => `<tr><td>${r.rank}</td><td class="strong nm">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${r.year ?? '—'}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td>
   <td class="n">${fM(r.na)}</td><td class="n">${fM(r.eu)}</td><td class="n">${fM(r.jp)}</td><td class="n">${fM(r.other)}</td><td class="n strong">${fM(r.global)}</td></tr>`).join('') ||
   '<tr><td colspan="11" class="muted center">No games match the current search and filters.</td></tr>';
+const gRows = d => RICH ? richRows(d) : gRows0(d);
 const gPager = d => `<span>Showing ${f(d.total ? (d.page - 1) * PER + 1 : 0, 0)}–${f(Math.min(d.page * PER, d.total), 0)} of ${f(d.total, 0)}</span><div class="pg"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>‹ Prev</button><span>Page ${d.page}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next ›</button></div>`;
 const gSection = d => `<section class="card tcard"><div class="ttools"><label class="search">${icon('search', 16)}<input id="tq" type="search" placeholder="Search game names and publishers..." value="${esc(TS.q)}"></label>
   <select id="tsort" aria-label="Sort by">${SORTS.map(([k, l]) => `<option value="${k}"${TS.sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -229,17 +242,26 @@ async function reloadTable() {
 }
 
 async function gamesPage() {
+  RICH = false;
   const d = await api('games?' + gq());
   return () => { app.innerHTML = '<div class="page">' + head('Games Explorer', 'Browse every game record with search, filters and sorting.', `<span class="pill-out">${f(d.total, 0)} games</span>`) + filterBar() + gSection(d) + '</div>'; };
 }
 async function dataPage() {
-  const [d, a] = await Promise.all([api('games?' + gq()), api('about')]);
+  RICH = true;
+  const [d, a, g, top] = await Promise.all([api('games?' + gq()), api('about'), api('genres?' + qs()), api('games?' + qs({ sort: 'global', dir: 'desc', limit: 3 }))]);
   return () => {
+    const rows = g.rows || [], sum = k => rows.reduce((t, r) => t + (r[k] || 0), 0), tot = sum('sales') || 1;
+    const kp = [['Records in database', f(a.records, 0), '', 'table', 'p'], ['Matching current filters', f(d.total, 0), 'id="kpi-match"', 'sliders', 'b'], ['Missing release year', f(a.missingYears, 0), '', 'alert', 'o'], ['Missing publisher', f(a.missingPublishers, 0), '', 'building', 'c']];
+    const podium = top.rows.map((r, i) => `<div class="pod p${i + 1}"><span class="pn">#${i + 1}</span><small>${esc(r.platform)} · ${r.year ?? '—'} · ${esc(r.genre)}</small><b>${esc(r.title)}</b><div class="pv">${fM(r.global)}</div>${mix(r)}<em>${esc(r.publisher)}</em></div>`).join('');
     app.innerHTML = '<div class="page">' + head('Data Explorer', 'Record-level access to the imported dataset with multi-column filtering and CSV export.',
       `<a class="btn primary" id="export" href="/api/export.csv?${qs({ q: TS.q, sort: TS.sort, dir: TS.dir })}">${icon('download', 16)}Export CSV</a>`) + filterBar() +
-      `<div class="kpis">${[['Records in database', f(a.records, 0), ''], ['Matching current filters', f(d.total, 0), 'id="kpi-match"'], ['Missing release year', f(a.missingYears, 0), ''], ['Missing publisher', f(a.missingPublishers, 0), '']]
-        .map(([l, v, id]) => `<div class="card plain-kpi"><small>${l}</small><b ${id}>${v}</b></div>`).join('')}</div>
-       <div class="warn">${icon('alert', 18)}<span>Missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
+      `<div class="kpis">${kp.map(([l, v, id, ic, t]) => `<div class="card kpi dx"><small>${l}</small><b ${id}>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
+      (top.rows.length ? `<div class="podium">${podium}</div>
+        <div class="two dxc"><section class="card"><header><h3>Genre mix</h3><p>Share of sales in the current selection</p></header><div class="body">${chartBox('d1', 230)}</div></section>
+        <section class="card"><header><h3>Regional split</h3><p>Where the selected games sold</p></header><div class="body regs">${[['North America', 'na'], ['Europe', 'eu'], ['Japan', 'jp'], ['Other', 'other']].map(([l, k], i) =>
+          `<div class="rg"><span><i style="background:${REGC[i]}"></i>${l}</span><div class="rgbar"><i style="width:${sum(k) / tot * 100}%;background:${REGC[i]}"></i></div><b>${fM(sum(k))}</b><small>${pct(sum(k) / tot * 100)}</small></div>`).join('')}</div></section></div>` : '') +
+      `<div class="warn">${icon('alert', 18)}<span>Missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
+    if (top.rows.length) donut('d1', rows.map(r => r.name), rows.map(r => r.sales));
   };
 }
 
