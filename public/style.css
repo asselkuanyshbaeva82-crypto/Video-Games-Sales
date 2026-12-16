@@ -223,3 +223,5 @@ body.auth #side{display:none}body.auth main{margin-left:0!important;width:100%}
 .btn.wide{width:100%;justify-content:center;margin-top:22px;padding:13px}
 .alt{text-align:center;color:var(--mute);margin:20px 0 0}.alt a{color:#7c3aed;font-weight:500;text-decoration:none}
 .amsg{border-radius:10px;padding:10px 14px;margin-bottom:18px;font-size:14px}.amsg.bad{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}.amsg.ok{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.gbtn{display:flex;width:100%;justify-content:center;gap:10px;padding:12px;text-decoration:none;color:var(--ink);font-weight:500}
+.or{display:flex;align-items:center;gap:14px;color:var(--mute);font-size:12px;letter-spacing:.08em;margin:18px 0 20px}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}

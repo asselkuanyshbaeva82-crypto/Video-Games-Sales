@@ -27,6 +27,7 @@ const P = {
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
   alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
 };
+const GOOGLE = '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
 const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 
 // ---------- helpers ----------
@@ -338,7 +339,7 @@ async function runClear() {
 
 // ---------- accounts ----------
 let USER = null;
-const AUTH = { msg: null, busy: false };
+const AUTH = { msg: null, busy: false, cfg: { google: false, email: false } };
 function sidebarAcct() {
   const el = $('#acct'); if (!el) return;
   el.innerHTML = USER
@@ -346,22 +347,33 @@ function sidebarAcct() {
     : `<a class="signin" href="/login" data-link>${icon('login', 16)}<span>Sign in</span></a>`;
 }
 const field = (id, label, ic, type, ph, extra = '') => `<label class="fl" for="${id}">${label}${extra}</label><div class="fi">${icon(ic, 17)}<input id="${id}" name="${id}" type="${type}" placeholder="${ph}" required autocomplete="${type === 'password' ? (id === 'cpw' || id === 'pw2' ? 'new-password' : 'current-password') : 'email'}"></div>`;
+const gBtn = () => AUTH.cfg.google ? `<a class="btn gbtn" href="/api/auth/google">${GOOGLE}Continue with Google</a><div class="or"><span>OR</span></div>` : '';
 const authBox = (ic, title, sub, body) => `<div class="authpage"><div class="authwrap"><span class="aico">${icon(ic, 30)}</span><h1>${title}</h1><p>${sub}</p>
   <div class="card authcard">${AUTH.msg ? `<div class="amsg ${AUTH.msg.ok ? 'ok' : 'bad'}">${esc(AUTH.msg.text)}</div>` : ''}${body}</div></div></div>`;
-const loginPage = () => authBox('login', 'Welcome back', 'Log in to your account', `<form data-auth="login">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', '••••••••', '<a href="/forgot-password" data-link class="flink">Forgot password?</a>')}
+const loginPage = () => authBox('login', 'Welcome back', 'Log in to your account', `${gBtn()}<form data-auth="login">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', '••••••••', '<a href="/forgot-password" data-link class="flink">Forgot password?</a>')}
   <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Logging in…' : 'Log in'}</button></form><p class="alt">Don't have an account? <a href="/register" data-link>Create one</a></p>`);
-const registerPage = () => authBox('userplus', 'Create your account', 'Sign up to get started', `<form data-auth="register">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
+const registerPage = () => authBox('userplus', 'Create your account', 'Sign up to get started', `${gBtn()}<form data-auth="register">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
   <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Creating…' : 'Create account'}</button></form><p class="alt">Already have an account? <a href="/login" data-link>Log in</a></p>`);
 const forgotPage = () => authBox('mail', 'Reset password', "We'll send you a link to reset it", `<form data-auth="forgot">${field('email', 'Email address', 'mail', 'email', 'you@example.com')}
   <button class="btn primary wide">Send reset link</button></form><p class="alt"><a href="/login" data-link>← Back to log in</a></p>`);
+const resetPage = () => authBox('lock', 'Choose a new password', 'Enter a new password for your account', `<form data-auth="reset">${field('pw', 'New password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
+  <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>Save password</button></form><p class="alt"><a href="/login" data-link>← Back to log in</a></p>`);
 async function authSubmit(form) {
   const kind = form.dataset.auth, v = id => (form.querySelector('#' + id) || {}).value || '';
   AUTH.msg = null;
-  if (kind === 'forgot') { AUTH.msg = { ok: false, text: 'Email delivery is not set up on this site, so reset links cannot be sent. Ask the site admin to reset your password.' }; render(true); return; }
-  if (kind === 'register' && v('pw') !== v('pw2')) { AUTH.msg = { ok: false, text: 'Passwords do not match.' }; render(true); return; }
+  if (kind === 'forgot') {
+    try {
+      const r = await fetch('/api/auth/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email') }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+      AUTH.msg = d.configured ? { ok: true, text: 'If an account with this email exists, a reset link is on its way. Check your inbox.' } : { ok: false, text: 'Email delivery is not set up on this site, so reset links cannot be sent. Ask the site admin to reset your password.' };
+    } catch (e) { AUTH.msg = { ok: false, text: e.message }; }
+    render(true); return;
+  }
+  if ((kind === 'register' || kind === 'reset') && v('pw') !== v('pw2')) { AUTH.msg = { ok: false, text: 'Passwords do not match.' }; render(true); return; }
   AUTH.busy = true; render(true);
   try {
-    const r = await fetch('/api/auth/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email'), password: v('pw') }) });
+    const r = await fetch('/api/auth/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email'), password: v('pw'), token: new URLSearchParams(location.search).get('token') }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Something went wrong.');
     USER = d.user; AUTH.busy = false; sidebarAcct(); history.pushState(null, '', '/'); render();
@@ -372,7 +384,7 @@ async function authSubmit(form) {
 const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
   ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about]];
 const IMPORT = ['/import', 'Import Dataset', 'upload', importPage];
-const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage], '/forgot-password': ['Reset password', forgotPage] };
+const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage], '/forgot-password': ['Reset password', forgotPage], '/reset-password': ['New password', resetPage] };
 function sidebarPill() {
   const ok = STATUS.records > 0;
   $('#pill').innerHTML = `<span class="pl"><i class="dot${ok ? ' on' : ''}"></i>${ok ? 'Dataset loaded' : 'No dataset'}</span><b>${ok ? f(STATUS.records, 0) + ' games' : 'Import required'}</b>`;
@@ -386,8 +398,8 @@ async function render(silent) {
   const path = location.pathname.replace(/\/$/, '') || '/';
   if (AUTHR[path]) {
     document.body.classList.add('auth'); document.title = `${AUTHR[path][0]} — GameScope`;
-    if (!silent) { charts.forEach(c => c.destroy()); charts = []; AUTH.msg = null; try { USER = (await api('auth/me')).user; } catch {} sidebarAcct(); if (my !== tok) return; }
-    if (USER && path !== '/forgot-password') { history.replaceState(null, '', '/'); return render(); }
+    if (!silent) { charts.forEach(c => c.destroy()); charts = []; AUTH.msg = null; try { const [me, cfg] = await Promise.all([api('auth/me'), api('auth/config')]); USER = me.user; AUTH.cfg = cfg; const er = new URLSearchParams(location.search).get('error'); if (er) { AUTH.msg = { ok: false, text: er }; history.replaceState(null, '', location.pathname); } } catch {} sidebarAcct(); if (my !== tok) return; }
+    if (USER && !['/forgot-password', '/reset-password'].includes(path)) { history.replaceState(null, '', '/'); return render(); }
     app.innerHTML = AUTHR[path][1](); const i = app.querySelector('input'); if (i && !silent) i.focus(); return;
   }
   document.body.classList.remove('auth');

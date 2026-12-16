@@ -77,12 +77,84 @@ app.post('/api/auth/login', json, (req, res) => {
   if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
   const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
   const u = udb.prepare('SELECT * FROM users WHERE email = ?').get(email);
-  const ok = u && crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt)), Buffer.from(u.hash));
-  if (!ok) return res.status(401).json({ error: 'Incorrect email or password.' });
+  const ok = u && u.hash && crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt)), Buffer.from(u.hash));
+  if (!ok) return res.status(401).json({ error: u && !u.hash ? 'This account uses Google sign-in. Use the Google button.' : 'Incorrect email or password.' });
   setSession(req, res, u.id);
   res.json({ user: pub(u) });
 });
 app.post('/api/auth/logout', (req, res) => { res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); res.json({ ok: true }); });
+
+// ---------- Google sign-in, password reset ----------
+const GID = process.env.GOOGLE_CLIENT_ID, GSEC = process.env.GOOGLE_CLIENT_SECRET;
+const baseUrl = req => (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+const SMTP = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS;
+const mailer = SMTP ? require('nodemailer').createTransport({ host: process.env.SMTP_HOST, port: +(process.env.SMTP_PORT || 587), secure: +(process.env.SMTP_PORT || 587) === 465,
+  auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } }) : null;
+const MAIL_DEBUG = process.env.MAIL_DEBUG === '1';
+udb.exec('CREATE TABLE IF NOT EXISTS resets (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires INTEGER NOT NULL)');
+const sha = v => crypto.createHash('sha256').update(v).digest('hex');
+function newUser(email, name, salt, hash) {
+  const first = udb.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
+  return udb.prepare('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)').run(email, name.slice(0, 40), salt, hash, first ? 'admin' : 'user').lastInsertRowid;
+}
+app.get('/api/auth/config', (_req, res) => res.json({ google: !!(GID && GSEC), email: !!(mailer || MAIL_DEBUG) }));
+
+app.get('/api/auth/google', (req, res) => {
+  if (!(GID && GSEC)) return res.redirect('/login?error=' + encodeURIComponent('Google sign-in is not configured.'));
+  const state = crypto.randomBytes(16).toString('hex');
+  res.append('Set-Cookie', `gs_oauth=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${req.secure ? '; Secure' : ''}`);
+  res.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GID, redirect_uri: baseUrl(req) + '/api/auth/google/callback',
+    response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' }));
+});
+app.get('/api/auth/google/callback', async (req, res) => {
+  const fail = m => res.redirect('/login?error=' + encodeURIComponent(m));
+  try {
+    if (!req.query.code || !req.query.state || req.query.state !== cookies(req).gs_oauth) return fail('Google sign-in failed. Please try again.');
+    const tr = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code: String(req.query.code), client_id: GID, client_secret: GSEC, redirect_uri: baseUrl(req) + '/api/auth/google/callback', grant_type: 'authorization_code' }) });
+    const tok = await tr.json();
+    if (!tok.access_token) return fail('Google sign-in failed. Please try again.');
+    const info = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tok.access_token } })).json();
+    const email = String(info.email || '').toLowerCase();
+    if (!email || info.email_verified === false) return fail('Your Google email is not verified.');
+    let u = udb.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const id = u ? u.id : newUser(email, info.name || email.split('@')[0], '', '');
+    res.append('Set-Cookie', 'gs_oauth=; Path=/; HttpOnly; Max-Age=0');
+    setSession(req, res, id);
+    res.redirect('/');
+  } catch { fail('Google sign-in failed. Please try again.'); }
+});
+
+app.post('/api/auth/forgot', json, async (req, res) => {
+  if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  if (!mailer && !MAIL_DEBUG) return res.json({ configured: false });
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const u = udb.prepare('SELECT id, email, name FROM users WHERE email = ?').get(email);
+  if (u) {
+    const token = crypto.randomBytes(32).toString('hex');
+    udb.prepare('DELETE FROM resets WHERE expires < ? OR user_id = ?').run(Date.now(), u.id);
+    udb.prepare('INSERT INTO resets (token, user_id, expires) VALUES (?,?,?)').run(sha(token), u.id, Date.now() + 3600 * 1000);
+    const link = `${baseUrl(req)}/reset-password?token=${token}`;
+    if (MAIL_DEBUG) console.log('RESET LINK', link);
+    else try {
+      await mailer.sendMail({ from: process.env.MAIL_FROM || process.env.SMTP_USER, to: u.email, subject: 'Reset your GameScope password',
+        text: `Hi ${u.name},\n\nUse this link to choose a new password (valid for 1 hour):\n${link}\n\nIf you did not ask for this, ignore this email.`,
+        html: `<p>Hi ${u.name.replace(/[<>&]/g, '')},</p><p><a href="${link}">Choose a new password</a> (valid for 1 hour).</p><p>If you did not ask for this, ignore this email.</p>` });
+    } catch (e) { console.error('mail failed:', e.message); return res.status(500).json({ error: 'Could not send the email. Please try again later.' }); }
+  }
+  res.json({ configured: true });
+});
+app.post('/api/auth/reset', json, (req, res) => {
+  if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const pw = String(req.body.password || ''), row = udb.prepare('SELECT * FROM resets WHERE token = ?').get(sha(String(req.body.token || '')));
+  if (!row || row.expires < Date.now()) return res.status(400).json({ error: 'This reset link is invalid or has expired. Request a new one.' });
+  if (pw.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  udb.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hashPw(pw, salt), row.user_id);
+  udb.prepare('DELETE FROM resets WHERE user_id = ?').run(row.user_id);
+  setSession(req, res, row.user_id);
+  res.json({ user: pub(udb.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id)) });
+});
 
 // ---------- admin protection ----------
 function admin(req, res) {
