@@ -9,8 +9,7 @@
   "dependencies": {
     "better-sqlite3": "^11.7.0",
     "chart.js": "^4.4.1",
-    "express": "^4.21.2",
-    "nodemailer": "^10.6.7"
+    "express": "^4.21.2"
   },
   "engines": {
     "node": ">=18"

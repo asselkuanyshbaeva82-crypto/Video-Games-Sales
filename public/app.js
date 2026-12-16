@@ -57,7 +57,7 @@ const card = (t, s, body) => `<section class="card"><header><h3>${t}</h3>${s ? `
 const kpi = (l, v, d, ic, tint) => `<div class="card kpi"><small>${l}</small><b>${v}</b><span>${d}</span><i class="ico t-${tint}">${icon(ic, 20)}</i></div>`;
 const chartBox = (id, h = 300) => `<div class="chart" style="height:${h}px"><canvas id="${id}"></canvas></div>`;
 const emptyCard = () => `<div class="card empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span><button class="btn" data-reset>${icon('reset', 16)}Reset filters</button></div>`;
-const importBtn = `<a class="btn" href="/import" data-link>${icon('upload', 16)}Import dataset</a>`;
+const importBtn = '';
 function tbl(cols, rows) {
   return `<div class="tbl-wrap"><table class="t"><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${
     rows.map(r => `<tr>${cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.f ? c.f(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -258,7 +258,7 @@ async function dataPage() {
   return () => {
     const rows = g.rows || [], sum = k => rows.reduce((t, r) => t + (r[k] || 0), 0), tot = sum('sales') || 1;
     const kp = [['Records in database', f(a.records, 0), '', 'table', 'p'], ['Matching current filters', f(d.total, 0), 'id="kpi-match"', 'sliders', 'b'], ['Missing release year', f(a.missingYears, 0), '', 'alert', 'o'], ['Missing publisher', f(a.missingPublishers, 0), '', 'building', 'c']];
-    app.innerHTML = '<div class="page">' + head('Data Explorer', 'Record-level access to the imported dataset with multi-column filtering and CSV export.',
+    app.innerHTML = '<div class="page">' + head('Data Explorer', 'Record-level access to the dataset with multi-column filtering and CSV export.',
       `<a class="btn primary" id="export" href="/api/export.csv?${qs({ q: TS.q, sort: TS.sort, dir: TS.dir })}">${icon('download', 16)}Export CSV</a>`) + filterBar() +
       `<div class="kpis">${kp.map(([l, v, id, ic, t]) => `<div class="card kpi dx"><small>${l}</small><b ${id}>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
       (rows.length ? `<div class="two dxc"><section class="card"><header><h3>Genre mix</h3><p>Share of sales in the current selection</p></header><div class="body">${chartBox('d1', 230)}</div></section>
@@ -293,50 +293,6 @@ async function about() {
   };
 }
 
-// ----- import -----
-const IMP = { tab: 'file', file: null, text: '', pw: '', msg: null, confirmDel: false, busy: false, cfg: {} };
-async function importPage() {
-  IMP.cfg = await api('import/config');
-  return drawImport;
-}
-function drawImport() {
-  const dz = IMP.tab === 'file'
-    ? `<div class="drop" id="drop"><div class="dicon">${icon('file', 26)}</div><b>${IMP.file ? esc(IMP.file.name) : 'Drop vgsales.csv here'}</b><span>${IMP.file ? f(IMP.file.size / 1024, 0) + ' KB selected' : 'Comma, semicolon or tab separated · up to 20 MB'}</span>
-       <label class="btn" for="ifile">${icon('upload', 16)}Choose file</label><input type="file" id="ifile" accept=".csv,.tsv,.txt,text/csv" hidden></div>`
-    : `<textarea id="itext" placeholder="Rank,Name,Platform,Year,Genre,Publisher,NA_Sales,EU_Sales,JP_Sales,Other_Sales,Global_Sales&#10;1,Wii Sports,Wii,2006,Sports,Nintendo,41.49,29.02,3.77,8.46,82.74"></textarea>`;
-  const ready = !IMP.busy && (IMP.tab === 'file' ? !!IMP.file : IMP.text.trim().length > 0);
-  app.innerHTML = '<div class="page">' + head('Import Dataset', 'Load the Kaggle Video Game Sales CSV. Every chart in GameScope is built from these records.', `<span class="pill-out">${f(STATUS.records, 0)} records stored</span>`) +
-    `<section class="card"><div class="tabs"><button class="tab${IMP.tab === 'file' ? ' on' : ''}" data-imp-tab="file">Upload CSV file</button><button class="tab${IMP.tab === 'paste' ? ' on' : ''}" data-imp-tab="paste">Paste CSV text</button></div>
-     <div class="tab-body">${dz}<div class="row">${IMP.cfg.passwordRequired ? `<input type="password" id="ipw" placeholder="Admin password" autocomplete="current-password" value="${esc(IMP.pw)}">` : ''}<button class="btn primary" data-imp-go ${ready ? '' : 'disabled'}>${icon('upload', 16)}${IMP.busy ? 'Importing…' : 'Import dataset'}</button></div>
-     ${IMP.msg ? `<div class="note ${IMP.msg.ok ? 'ok' : 'err'}" role="status">${IMP.msg.html || esc(IMP.msg.text)}</div>` : ''}</div></section>
-     <section class="card"><div class="body"><h3 style="margin:0 0 4px">Dataset maintenance</h3><p class="muted" style="margin:0 0 14px">Importing replaces the current dataset. You can also clear every record without importing a new file.</p>
-     <button class="btn danger${IMP.confirmDel ? ' sure' : ''}" data-imp-del>${icon('trash', 16)}${IMP.confirmDel ? 'Click again to delete everything' : 'Delete all records'}</button></div></section></div>`;
-  const t = $('#itext'); if (t) t.value = IMP.text;
-}
-async function adminPost(url, body, headers = {}) {
-  const r = await fetch('/api/' + url, { method: 'POST', headers: { 'Content-Type': 'text/plain', 'x-admin-password': IMP.pw, ...headers }, body });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
-async function runImport() {
-  IMP.busy = true; IMP.msg = null; drawImport();
-  try {
-    const text = IMP.tab === 'file' ? await IMP.file.text() : IMP.text;
-    if (text.length > 20e6) throw new Error('The file is larger than 20 MB.');
-    const d = await adminPost('import', text, { 'x-filename': encodeURIComponent(IMP.tab === 'file' ? IMP.file.name : 'pasted CSV') });
-    IMP.msg = { ok: true, html: `Imported ${f(d.imported, 0)} games. Skipped ${f(d.skipped, 0)} invalid rows and ${f(d.duplicates, 0)} duplicates. <a href="/" data-link>Open the overview</a>` };
-    IMP.file = null; IMP.text = ''; OPTS = null; STATUS = await api('status'); sidebarPill();
-  } catch (e) { IMP.msg = { ok: false, text: e.message }; }
-  IMP.busy = false; drawImport();
-}
-async function runClear() {
-  IMP.confirmDel = false;
-  try { await adminPost('import/clear', ''); IMP.msg = { ok: true, text: 'All records were deleted.' }; OPTS = null; STATUS = await api('status'); sidebarPill(); }
-  catch (e) { IMP.msg = { ok: false, text: e.message }; }
-  drawImport();
-}
-
 // ---------- accounts ----------
 let USER = null;
 const AUTH = { msg: null, busy: false, cfg: { google: false, email: false } };
@@ -350,27 +306,14 @@ const field = (id, label, ic, type, ph, extra = '') => `<label class="fl" for="$
 const gBtn = () => AUTH.cfg.google ? `<a class="btn gbtn" href="/api/auth/google">${GOOGLE}Continue with Google</a><div class="or"><span>OR</span></div>` : '';
 const authBox = (ic, title, sub, body) => `<div class="authpage"><div class="authwrap"><span class="aico">${icon(ic, 30)}</span><h1>${title}</h1><p>${sub}</p>
   <div class="card authcard">${AUTH.msg ? `<div class="amsg ${AUTH.msg.ok ? 'ok' : 'bad'}">${esc(AUTH.msg.text)}</div>` : ''}${body}</div></div></div>`;
-const loginPage = () => authBox('login', 'Welcome back', 'Log in to your account', `${gBtn()}<form data-auth="login">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', '••••••••', '<a href="/forgot-password" data-link class="flink">Forgot password?</a>')}
+const loginPage = () => authBox('login', 'Welcome back', 'Log in to your account', `${gBtn()}<form data-auth="login">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', '••••••••')}
   <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Logging in…' : 'Log in'}</button></form><p class="alt">Don't have an account? <a href="/register" data-link>Create one</a></p>`);
 const registerPage = () => authBox('userplus', 'Create your account', 'Sign up to get started', `${gBtn()}<form data-auth="register">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
   <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Creating…' : 'Create account'}</button></form><p class="alt">Already have an account? <a href="/login" data-link>Log in</a></p>`);
-const forgotPage = () => authBox('mail', 'Reset password', "We'll send you a link to reset it", `<form data-auth="forgot">${field('email', 'Email address', 'mail', 'email', 'you@example.com')}
-  <button class="btn primary wide">Send reset link</button></form><p class="alt"><a href="/login" data-link>← Back to log in</a></p>`);
-const resetPage = () => authBox('lock', 'Choose a new password', 'Enter a new password for your account', `<form data-auth="reset">${field('pw', 'New password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
-  <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>Save password</button></form><p class="alt"><a href="/login" data-link>← Back to log in</a></p>`);
 async function authSubmit(form) {
   const kind = form.dataset.auth, v = id => (form.querySelector('#' + id) || {}).value || '';
   AUTH.msg = null;
-  if (kind === 'forgot') {
-    try {
-      const r = await fetch('/api/auth/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email') }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.error || 'Something went wrong.');
-      AUTH.msg = d.configured ? { ok: true, text: 'If an account with this email exists, a reset link is on its way. Check your inbox.' } : { ok: false, text: 'Email delivery is not set up on this site, so reset links cannot be sent. Ask the site admin to reset your password.' };
-    } catch (e) { AUTH.msg = { ok: false, text: e.message }; }
-    render(true); return;
-  }
-  if ((kind === 'register' || kind === 'reset') && v('pw') !== v('pw2')) { AUTH.msg = { ok: false, text: 'Passwords do not match.' }; render(true); return; }
+  if (kind === 'register' && v('pw') !== v('pw2')) { AUTH.msg = { ok: false, text: 'Passwords do not match.' }; render(true); return; }
   AUTH.busy = true; render(true);
   try {
     const r = await fetch('/api/auth/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email'), password: v('pw'), token: new URLSearchParams(location.search).get('token') }) });
@@ -388,7 +331,7 @@ function profileLayer() {
   return `<div class="layer" data-close><div class="sheet" role="dialog" aria-label="Profile">
     <button class="x" data-close aria-label="Close">×</button>
     <div class="ph"><span class="bigav">${esc(USER.name[0].toUpperCase())}</span><div><h2>${esc(USER.name)}</h2><p>${esc(USER.email)}</p><span class="rolechip ${USER.role}">${USER.role === 'admin' ? 'Admin' : 'Member'}</span></div></div>
-    <div class="pmeta"><div><small>Member since</small><b>${since}</b></div><div><small>Access</small><b>${USER.role === 'admin' ? 'Can import & delete data' : 'View analytics'}</b></div></div>
+    <div class="pmeta"><div><small>Member since</small><b>${since}</b></div><div><small>Access</small><b>${USER.role === 'admin' ? 'Full access' : 'View analytics'}</b></div></div>
     <form data-pf="name"><label class="fl" for="pname">Display name</label><div class="fi"><input id="pname" value="${esc(USER.name)}" maxlength="40" required></div>
       <button class="btn primary sm2">Save name</button>${PF.msg ? `<span class="pm ${PF.msg.ok ? 'ok' : 'bad'}">${esc(PF.msg.text)}</span>` : ''}</form>
     <form data-pf="password"><label class="fl">Change password</label>
@@ -420,15 +363,13 @@ async function doLogout() { await fetch('/api/auth/logout', { method: 'POST' });
 // ---------- shell: nav, status pill, router ----------
 const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
   ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about]];
-const IMPORT = ['/import', 'Import Dataset', 'upload', importPage];
-const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage], '/forgot-password': ['Reset password', forgotPage], '/reset-password': ['New password', resetPage] };
+const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage] };
 function sidebarPill() {
   const ok = STATUS.records > 0;
   $('#pill').innerHTML = `<span class="pl"><i class="dot${ok ? ' on' : ''}"></i>${ok ? 'Dataset loaded' : 'No dataset'}</span><b>${ok ? f(STATUS.records, 0) + ' games' : 'Import required'}</b>`;
 }
 function setActive(path) {
-  $('#nav').innerHTML = NAV.map(([h, l, ic]) => `<a href="${h}" data-link class="${h === path ? 'on' : ''}" title="${l}">${icon(ic)}<span>${l}</span></a>`).join('') +
-    `<hr><a href="/import" data-link class="${path === '/import' ? 'on' : ''}" title="Import Dataset">${icon('upload')}<span>Import Dataset</span></a>`;
+  $('#nav').innerHTML = NAV.map(([h, l, ic]) => `<a href="${h}" data-link class="${h === path ? 'on' : ''}" title="${l}">${icon(ic)}<span>${l}</span></a>`).join('');
 }
 async function render(silent) {
   const my = ++tok;
@@ -436,11 +377,11 @@ async function render(silent) {
   if (AUTHR[path]) {
     document.body.classList.add('auth'); document.title = `${AUTHR[path][0]} — GameScope`;
     if (!silent) { charts.forEach(c => c.destroy()); charts = []; AUTH.msg = null; try { const [me, cfg] = await Promise.all([api('auth/me'), api('auth/config')]); USER = me.user; AUTH.cfg = cfg; const er = new URLSearchParams(location.search).get('error'); if (er) { AUTH.msg = { ok: false, text: er }; history.replaceState(null, '', location.pathname); } } catch {} sidebarAcct(); if (my !== tok) return; }
-    if (USER && !['/forgot-password', '/reset-password'].includes(path)) { history.replaceState(null, '', '/'); return render(); }
+    if (USER) { history.replaceState(null, '', '/'); return render(); }
     app.innerHTML = AUTHR[path][1](); const i = app.querySelector('input'); if (i && !silent) i.focus(); return;
   }
   document.body.classList.remove('auth');
-  const route = [...NAV, IMPORT].find(x => x[0] === path) || NAV[0];
+  const route = NAV.find(x => x[0] === path) || NAV[0];
   setActive(route[0]); document.title = `${route[1]} — GameScope`;
   if (!silent) { charts.forEach(c => c.destroy()); charts = []; app.innerHTML = '<p class="muted">Loading…</p>'; }
   try {
@@ -448,9 +389,9 @@ async function render(silent) {
     USER = me.user; sidebarAcct();
     if (my !== tok) return;
     STATUS = st; OPTS = opts; sidebarPill();
-    if (!st.records && !['/import', '/about'].includes(route[0])) {
+    if (!st.records && route[0] !== '/about') {
       charts.forEach(c => c.destroy()); charts = [];
-      app.innerHTML = `<div class="page">${head(route[1], 'Explore global video game sales, market trends, platforms, and genres.')}<div class="card empty"><b>Analytics need the Kaggle dataset</b><span>GameScope calculates every figure from imported records — nothing here is simulated. Import the original vgsales.csv file and this page fills in immediately.</span><a class="btn primary" href="/import" data-link>${icon('upload', 16)}Import dataset</a></div></div>`;
+      app.innerHTML = `<div class="page">${head(route[1], 'Explore global video game sales, market trends, platforms, and genres.')}<div class="card empty"><b>No data available</b><span>GameScope calculates every figure from the stored records. The dataset is empty.</span></div></div>`;
       return;
     }
     const draw = await route[3]();
@@ -487,29 +428,16 @@ document.addEventListener('click', async e => {
   const th = t.closest('th[data-sort]');
   if (th) { const k = th.dataset.sort; TS.dir = TS.sort === k && TS.dir === 'asc' ? 'desc' : 'asc'; TS.sort = k; TS.page = 1; reloadTable(); return; }
   if (t.closest('#tdir')) { TS.dir = TS.dir === 'asc' ? 'desc' : 'asc'; TS.page = 1; reloadTable(); return; }
-  const tab = t.closest('[data-imp-tab]');
-  if (tab) { IMP.tab = tab.dataset.impTab; IMP.msg = null; drawImport(); return; }
-  if (t.closest('[data-imp-go]')) { runImport(); return; }
-  if (t.closest('[data-imp-del]')) { if (IMP.confirmDel) runClear(); else { IMP.confirmDel = true; drawImport(); } return; }
 });
 document.addEventListener('change', e => {
   const s = e.target.closest('[data-flt]');
   if (s) { F[s.dataset.flt] = s.value; TS.page = 1; render(true); return; }
   if (e.target.id === 'tsort') { TS.sort = e.target.value; TS.page = 1; reloadTable(); return; }
-  if (e.target.id === 'ifile') { IMP.file = e.target.files[0] || null; IMP.msg = null; drawImport(); }
 });
 document.addEventListener('input', e => {
   const id = e.target.id;
   if (id === 'tq') { clearTimeout(timer); timer = setTimeout(() => { TS.q = e.target.value; TS.page = 1; reloadTable(); }, 250); }
   else if (id === 'pq') { PS.q = e.target.value; PS.page = 1; window.drawPubs && window.drawPubs(); }
-  else if (id === 'ipw') IMP.pw = e.target.value;
-  else if (id === 'itext') { IMP.text = e.target.value; const b = $('[data-imp-go]'); if (b) b.disabled = IMP.busy || !IMP.text.trim(); }
-});
-document.addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); e.target.closest('#drop').classList.add('over'); } });
-document.addEventListener('dragleave', e => { const d = e.target.closest('#drop'); if (d) d.classList.remove('over'); });
-document.addEventListener('drop', e => {
-  if (!e.target.closest('#drop')) return;
-  e.preventDefault(); IMP.file = e.dataTransfer.files[0] || null; IMP.msg = null; drawImport();
 });
 window.addEventListener('popstate', () => render());
 $('#collapse').onclick = () => document.body.classList.toggle('collapsed');

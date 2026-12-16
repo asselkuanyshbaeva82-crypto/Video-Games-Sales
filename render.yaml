@@ -6,8 +6,6 @@ services:
     buildCommand: npm install
     startCommand: npm start
     envVars:
-      - key: ADMIN_PASSWORD
-        generateValue: true
       - key: SESSION_SECRET
         generateValue: true
       - key: NODE_VERSION
