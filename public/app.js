@@ -281,7 +281,7 @@ async function about() {
     ['game', 'Coverage', 'The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.'],
     ['table', 'Computed on request', 'Every statistic is computed on request from the stored records — totals, averages and shares are aggregated server-side, never hardcoded.']];
   return () => {
-    app.innerHTML = '<div class="page">' + head('About the Dataset', 'Everything in GameScope is computed from one public dataset — here is exactly what it contains.') +
+    app.innerHTML = '<div class="page">' + head('About the Dataset', 'Everything in Video Games Sales is computed from one public dataset — here is exactly what it contains.') +
       `<section class="card abhero"><div class="abico">${icon('game', 26)}</div><div class="abtxt"><h3>Video Game Sales</h3><p>A list of video games with sales greater than 100,000 copies, scraped from VGChartz.</p>
         <div class="abmeta"><span class="fchip">${icon('file', 14)}${esc(a.file)}</span><span class="fchip">${f(a.records, 0)} records · ${a.attributes} attributes</span></div></div>
         <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></section>
@@ -375,14 +375,14 @@ async function render(silent) {
   const my = ++tok;
   const path = location.pathname.replace(/\/$/, '') || '/';
   if (AUTHR[path]) {
-    document.body.classList.add('auth'); document.title = `${AUTHR[path][0]} — GameScope`;
+    document.body.classList.add('auth'); document.title = `${AUTHR[path][0]} — Video Games Sales`;
     if (!silent) { charts.forEach(c => c.destroy()); charts = []; AUTH.msg = null; try { const [me, cfg] = await Promise.all([api('auth/me'), api('auth/config')]); USER = me.user; AUTH.cfg = cfg; const er = new URLSearchParams(location.search).get('error'); if (er) { AUTH.msg = { ok: false, text: er }; history.replaceState(null, '', location.pathname); } } catch {} sidebarAcct(); if (my !== tok) return; }
     if (USER) { history.replaceState(null, '', '/'); return render(); }
     app.innerHTML = AUTHR[path][1](); const i = app.querySelector('input'); if (i && !silent) i.focus(); return;
   }
   document.body.classList.remove('auth');
   const route = NAV.find(x => x[0] === path) || NAV[0];
-  setActive(route[0]); document.title = `${route[1]} — GameScope`;
+  setActive(route[0]); document.title = `${route[1]} — Video Games Sales`;
   if (!silent) { charts.forEach(c => c.destroy()); charts = []; app.innerHTML = '<p class="muted">Loading…</p>'; }
   try {
     const [st, opts, me] = await Promise.all([api('status'), OPTS || api('filters'), api('auth/me')]);
@@ -391,7 +391,7 @@ async function render(silent) {
     STATUS = st; OPTS = opts; sidebarPill();
     if (!st.records && route[0] !== '/about') {
       charts.forEach(c => c.destroy()); charts = [];
-      app.innerHTML = `<div class="page">${head(route[1], 'Explore global video game sales, market trends, platforms, and genres.')}<div class="card empty"><b>No data available</b><span>GameScope calculates every figure from the stored records. The dataset is empty.</span></div></div>`;
+      app.innerHTML = `<div class="page">${head(route[1], 'Explore global video game sales, market trends, platforms, and genres.')}<div class="card empty"><b>No data available</b><span>Video Games Sales calculates every figure from the stored records. The dataset is empty.</span></div></div>`;
       return;
     }
     const draw = await route[3]();
