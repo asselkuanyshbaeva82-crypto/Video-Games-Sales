@@ -343,7 +343,7 @@ const AUTH = { msg: null, busy: false, cfg: { google: false, email: false } };
 function sidebarAcct() {
   const el = $('#acct'); if (!el) return;
   el.innerHTML = USER
-    ? `<div class="me"><span class="av">${esc(USER.name[0].toUpperCase())}</span><div><b>${esc(USER.name)}</b><small>${USER.role === 'admin' ? 'Admin' : 'Member'}</small></div><button id="logout" title="Sign out" aria-label="Sign out">${icon('logout', 17)}</button></div>`
+    ? `<div class="me" data-profile role="button" tabindex="0" title="Open profile"><span class="av">${esc(USER.name[0].toUpperCase())}</span><div><b>${esc(USER.name)}</b><small>${USER.role === 'admin' ? 'Admin' : 'Member'}</small></div><button id="logout" title="Sign out" aria-label="Sign out">${icon('logout', 17)}</button></div>`
     : `<a class="signin" href="/login" data-link>${icon('login', 16)}<span>Sign in</span></a>`;
 }
 const field = (id, label, ic, type, ph, extra = '') => `<label class="fl" for="${id}">${label}${extra}</label><div class="fi">${icon(ic, 17)}<input id="${id}" name="${id}" type="${type}" placeholder="${ph}" required autocomplete="${type === 'password' ? (id === 'cpw' || id === 'pw2' ? 'new-password' : 'current-password') : 'email'}"></div>`;
@@ -379,6 +379,43 @@ async function authSubmit(form) {
     USER = d.user; AUTH.busy = false; sidebarAcct(); history.pushState(null, '', '/'); render();
   } catch (e) { AUTH.busy = false; AUTH.msg = { ok: false, text: e.message }; render(true); }
 }
+
+// ---------- profile layer ----------
+const PF = { msg: null, pmsg: null };
+function profileLayer() {
+  if (!USER) return '';
+  const since = USER.created ? new Date(USER.created.replace(' ', 'T') + 'Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  return `<div class="layer" data-close><div class="sheet" role="dialog" aria-label="Profile">
+    <button class="x" data-close aria-label="Close">×</button>
+    <div class="ph"><span class="bigav">${esc(USER.name[0].toUpperCase())}</span><div><h2>${esc(USER.name)}</h2><p>${esc(USER.email)}</p><span class="rolechip ${USER.role}">${USER.role === 'admin' ? 'Admin' : 'Member'}</span></div></div>
+    <div class="pmeta"><div><small>Member since</small><b>${since}</b></div><div><small>Access</small><b>${USER.role === 'admin' ? 'Can import & delete data' : 'View analytics'}</b></div></div>
+    <form data-pf="name"><label class="fl" for="pname">Display name</label><div class="fi"><input id="pname" value="${esc(USER.name)}" maxlength="40" required></div>
+      <button class="btn primary sm2">Save name</button>${PF.msg ? `<span class="pm ${PF.msg.ok ? 'ok' : 'bad'}">${esc(PF.msg.text)}</span>` : ''}</form>
+    <form data-pf="password"><label class="fl">Change password</label>
+      ${USER.has_pw ? '<div class="fi"><input id="pcur" type="password" placeholder="Current password" autocomplete="current-password" required></div>' : ''}
+      <div class="fi" style="margin-top:10px"><input id="pnew" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" required></div>
+      <button class="btn sm2">Update password</button>${PF.pmsg ? `<span class="pm ${PF.pmsg.ok ? 'ok' : 'bad'}">${esc(PF.pmsg.text)}</span>` : ''}</form>
+    <button class="btn out" id="logout2">${icon('logout', 16)}Sign out</button></div></div>`;
+}
+function showProfile(open = true) {
+  let el = $('#layer-root'); if (!el) { el = document.createElement('div'); el.id = 'layer-root'; document.body.appendChild(el); }
+  el.innerHTML = open ? profileLayer() : '';
+  document.body.classList.toggle('noscroll', open);
+  if (open) { const i = el.querySelector('input'); if (i) i.focus(); }
+}
+async function pfPost(url, body) {
+  const r = await fetch('/api/auth/' + url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Something went wrong.'); return d;
+}
+async function profileSubmit(form) {
+  const kind = form.dataset.pf, v = id => (form.querySelector('#' + id) || {}).value || '';
+  try {
+    if (kind === 'name') { const d = await pfPost('profile', { name: v('pname') }); USER = { ...USER, ...d.user }; PF.msg = { ok: true, text: 'Saved.' }; sidebarAcct(); }
+    else { await pfPost('password', { current: v('pcur'), password: v('pnew') }); PF.pmsg = { ok: true, text: 'Password updated.' }; USER.has_pw = true; }
+  } catch (e) { (kind === 'name' ? PF : PF).msg = kind === 'name' ? { ok: false, text: e.message } : PF.msg; if (kind !== 'name') PF.pmsg = { ok: false, text: e.message }; }
+  showProfile(true);
+}
+async function doLogout() { await fetch('/api/auth/logout', { method: 'POST' }); USER = null; showProfile(false); sidebarAcct(); render(true); }
 
 // ---------- shell: nav, status pill, router ----------
 const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
@@ -427,10 +464,13 @@ async function render(silent) {
 
 // ---------- events (delegated) ----------
 let timer;
-document.addEventListener('submit', e => { const f2 = e.target.closest('form[data-auth]'); if (f2) { e.preventDefault(); authSubmit(f2); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#layer-root .layer')) showProfile(false); });
+document.addEventListener('submit', e => { const pf = e.target.closest('form[data-pf]'); if (pf) { e.preventDefault(); profileSubmit(pf); return; } const f2 = e.target.closest('form[data-auth]'); if (f2) { e.preventDefault(); authSubmit(f2); } });
 document.addEventListener('click', async e => {
   const t = e.target;
-  if (t.closest('#logout')) { await fetch('/api/auth/logout', { method: 'POST' }); USER = null; sidebarAcct(); render(true); return; }
+  if (t.closest('#logout') || t.closest('#logout2')) { e.stopPropagation(); await doLogout(); return; }
+  if (t.closest('[data-profile]')) { PF.msg = PF.pmsg = null; showProfile(true); return; }
+  if (t.closest('[data-close]') && (t.matches('.layer') || t.matches('.x'))) { showProfile(false); return; }
   const link = t.closest('a[data-link]');
   if (link) { e.preventDefault(); history.pushState(null, '', link.getAttribute('href')); render(); window.scrollTo(0, 0); return; }
   const chip = t.closest('[data-chip]');

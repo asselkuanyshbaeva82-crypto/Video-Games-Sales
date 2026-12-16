@@ -46,7 +46,7 @@ function sessionUser(req) {
   if (!id || !exp || !sig || Date.now() > +exp) return null;
   const want = Buffer.from(sign(id + '.' + exp)), got = Buffer.from(sig);
   if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
-  return udb.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(+id) || null;
+  return udb.prepare('SELECT id, email, name, role, created, (hash != \'\') AS has_pw FROM users WHERE id = ?').get(+id) || null;
 }
 function setSession(req, res, id) {
   const exp = Date.now() + TTL, v = id + '.' + exp;
@@ -58,7 +58,7 @@ function throttled(req) {
   a.push(now); tries.set(k, a); return a.length > 15;
 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const pub = u => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+const pub = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, created: u.created, has_pw: u.has_pw != null ? !!u.has_pw : !!u.hash });
 const json = express.json({ limit: '10kb' });
 app.get('/api/auth/me', (req, res) => res.json({ user: sessionUser(req) && pub(sessionUser(req)) }));
 app.post('/api/auth/register', json, (req, res) => {
@@ -81,6 +81,23 @@ app.post('/api/auth/login', json, (req, res) => {
   if (!ok) return res.status(401).json({ error: u && !u.hash ? 'This account uses Google sign-in. Use the Google button.' : 'Incorrect email or password.' });
   setSession(req, res, u.id);
   res.json({ user: pub(u) });
+});
+app.post('/api/auth/profile', json, (req, res) => {
+  const u = sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
+  const name = String(req.body.name || '').trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: 'Name cannot be empty.' });
+  udb.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, u.id);
+  res.json({ user: pub(udb.prepare('SELECT *, 1 AS dummy FROM users WHERE id = ?').get(u.id)) });
+});
+app.post('/api/auth/password', json, (req, res) => {
+  const u = sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
+  if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const row = udb.prepare('SELECT * FROM users WHERE id = ?').get(u.id), cur = String(req.body.current || ''), pw = String(req.body.password || '');
+  if (row.hash && !crypto.timingSafeEqual(Buffer.from(hashPw(cur, row.salt)), Buffer.from(row.hash))) return res.status(401).json({ error: 'Current password is incorrect.' });
+  if (pw.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  udb.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hashPw(pw, salt), u.id);
+  res.json({ ok: true });
 });
 app.post('/api/auth/logout', (req, res) => { res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); res.json({ ok: true }); });
 
