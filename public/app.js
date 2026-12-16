@@ -20,6 +20,11 @@ const P = {
   sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  login: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/>',
+  userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
   alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
 };
 const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
@@ -331,10 +336,43 @@ async function runClear() {
   drawImport();
 }
 
+// ---------- accounts ----------
+let USER = null;
+const AUTH = { msg: null, busy: false };
+function sidebarAcct() {
+  const el = $('#acct'); if (!el) return;
+  el.innerHTML = USER
+    ? `<div class="me"><span class="av">${esc(USER.name[0].toUpperCase())}</span><div><b>${esc(USER.name)}</b><small>${USER.role === 'admin' ? 'Admin' : 'Member'}</small></div><button id="logout" title="Sign out" aria-label="Sign out">${icon('logout', 17)}</button></div>`
+    : `<a class="signin" href="/login" data-link>${icon('login', 16)}<span>Sign in</span></a>`;
+}
+const field = (id, label, ic, type, ph, extra = '') => `<label class="fl" for="${id}">${label}${extra}</label><div class="fi">${icon(ic, 17)}<input id="${id}" name="${id}" type="${type}" placeholder="${ph}" required autocomplete="${type === 'password' ? (id === 'cpw' || id === 'pw2' ? 'new-password' : 'current-password') : 'email'}"></div>`;
+const authBox = (ic, title, sub, body) => `<div class="authpage"><div class="authwrap"><span class="aico">${icon(ic, 30)}</span><h1>${title}</h1><p>${sub}</p>
+  <div class="card authcard">${AUTH.msg ? `<div class="amsg ${AUTH.msg.ok ? 'ok' : 'bad'}">${esc(AUTH.msg.text)}</div>` : ''}${body}</div></div></div>`;
+const loginPage = () => authBox('login', 'Welcome back', 'Log in to your account', `<form data-auth="login">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', '••••••••', '<a href="/forgot-password" data-link class="flink">Forgot password?</a>')}
+  <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Logging in…' : 'Log in'}</button></form><p class="alt">Don't have an account? <a href="/register" data-link>Create one</a></p>`);
+const registerPage = () => authBox('userplus', 'Create your account', 'Sign up to get started', `<form data-auth="register">${field('email', 'Email', 'mail', 'email', 'you@example.com')}${field('pw', 'Password', 'lock', 'password', 'At least 8 characters')}${field('pw2', 'Confirm password', 'lock', 'password', 'Repeat password')}
+  <button class="btn primary wide" ${AUTH.busy ? 'disabled' : ''}>${AUTH.busy ? 'Creating…' : 'Create account'}</button></form><p class="alt">Already have an account? <a href="/login" data-link>Log in</a></p>`);
+const forgotPage = () => authBox('mail', 'Reset password', "We'll send you a link to reset it", `<form data-auth="forgot">${field('email', 'Email address', 'mail', 'email', 'you@example.com')}
+  <button class="btn primary wide">Send reset link</button></form><p class="alt"><a href="/login" data-link>← Back to log in</a></p>`);
+async function authSubmit(form) {
+  const kind = form.dataset.auth, v = id => (form.querySelector('#' + id) || {}).value || '';
+  AUTH.msg = null;
+  if (kind === 'forgot') { AUTH.msg = { ok: false, text: 'Email delivery is not set up on this site, so reset links cannot be sent. Ask the site admin to reset your password.' }; render(true); return; }
+  if (kind === 'register' && v('pw') !== v('pw2')) { AUTH.msg = { ok: false, text: 'Passwords do not match.' }; render(true); return; }
+  AUTH.busy = true; render(true);
+  try {
+    const r = await fetch('/api/auth/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: v('email'), password: v('pw') }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Something went wrong.');
+    USER = d.user; AUTH.busy = false; sidebarAcct(); history.pushState(null, '', '/'); render();
+  } catch (e) { AUTH.busy = false; AUTH.msg = { ok: false, text: e.message }; render(true); }
+}
+
 // ---------- shell: nav, status pill, router ----------
 const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
   ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about]];
 const IMPORT = ['/import', 'Import Dataset', 'upload', importPage];
+const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage], '/forgot-password': ['Reset password', forgotPage] };
 function sidebarPill() {
   const ok = STATUS.records > 0;
   $('#pill').innerHTML = `<span class="pl"><i class="dot${ok ? ' on' : ''}"></i>${ok ? 'Dataset loaded' : 'No dataset'}</span><b>${ok ? f(STATUS.records, 0) + ' games' : 'Import required'}</b>`;
@@ -346,11 +384,19 @@ function setActive(path) {
 async function render(silent) {
   const my = ++tok;
   const path = location.pathname.replace(/\/$/, '') || '/';
+  if (AUTHR[path]) {
+    document.body.classList.add('auth'); document.title = `${AUTHR[path][0]} — GameScope`;
+    if (!silent) { charts.forEach(c => c.destroy()); charts = []; AUTH.msg = null; try { USER = (await api('auth/me')).user; } catch {} sidebarAcct(); if (my !== tok) return; }
+    if (USER && path !== '/forgot-password') { history.replaceState(null, '', '/'); return render(); }
+    app.innerHTML = AUTHR[path][1](); const i = app.querySelector('input'); if (i && !silent) i.focus(); return;
+  }
+  document.body.classList.remove('auth');
   const route = [...NAV, IMPORT].find(x => x[0] === path) || NAV[0];
   setActive(route[0]); document.title = `${route[1]} — GameScope`;
   if (!silent) { charts.forEach(c => c.destroy()); charts = []; app.innerHTML = '<p class="muted">Loading…</p>'; }
   try {
-    const [st, opts] = await Promise.all([api('status'), OPTS || api('filters')]);
+    const [st, opts, me] = await Promise.all([api('status'), OPTS || api('filters'), api('auth/me')]);
+    USER = me.user; sidebarAcct();
     if (my !== tok) return;
     STATUS = st; OPTS = opts; sidebarPill();
     if (!st.records && !['/import', '/about'].includes(route[0])) {
@@ -369,8 +415,10 @@ async function render(silent) {
 
 // ---------- events (delegated) ----------
 let timer;
-document.addEventListener('click', e => {
+document.addEventListener('submit', e => { const f2 = e.target.closest('form[data-auth]'); if (f2) { e.preventDefault(); authSubmit(f2); } });
+document.addEventListener('click', async e => {
   const t = e.target;
+  if (t.closest('#logout')) { await fetch('/api/auth/logout', { method: 'POST' }); USER = null; sidebarAcct(); render(true); return; }
   const link = t.closest('a[data-link]');
   if (link) { e.preventDefault(); history.pushState(null, '', link.getAttribute('href')); render(); window.scrollTo(0, 0); return; }
   const chip = t.closest('[data-chip]');

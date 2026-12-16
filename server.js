@@ -8,6 +8,7 @@ db.pragma('foreign_keys = ON');
 db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
 
 const app = express();
+app.set('trust proxy', 1);
 const V = 'v_release_sales';
 const num = (v, d) => (v !== undefined && v !== '' && Number.isFinite(+v) ? +v : d);
 const all = (sql, ...p) => db.prepare(sql).all(...p);
@@ -31,14 +32,68 @@ const IN = list => `IN (${list.map(() => '?').join(',')})`;
 const AGG = `COUNT(*) games, ROUND(SUM(global_sales),2) sales, ROUND(AVG(global_sales),3) avg,
   ROUND(SUM(na_sales),2) na, ROUND(SUM(eu_sales),2) eu, ROUND(SUM(jp_sales),2) jp, ROUND(SUM(other_sales),2) other`;
 
+// ---------- accounts (email + password) ----------
+const udb = new Database(process.env.USERS_DB_PATH || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, 'data', 'x')), 'users.db'));
+udb.exec(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
+const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
+const COOKIE = 'gs_session', TTL = 30 * 24 * 3600 * 1000;
+function cookies(req) { return Object.fromEntries(String(req.headers.cookie || '').split(';').map(c => c.trim().split(/=(.*)/s).slice(0, 2)).filter(p => p[0])); }
+function sessionUser(req) {
+  const [id, exp, sig] = String(cookies(req)[COOKIE] || '').split('.');
+  if (!id || !exp || !sig || Date.now() > +exp) return null;
+  const want = Buffer.from(sign(id + '.' + exp)), got = Buffer.from(sig);
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
+  return udb.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(+id) || null;
+}
+function setSession(req, res, id) {
+  const exp = Date.now() + TTL, v = id + '.' + exp;
+  res.append('Set-Cookie', `${COOKIE}=${v}.${sign(v)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${TTL / 1000}${req.secure ? '; Secure' : ''}`);
+}
+const tries = new Map();
+function throttled(req) {
+  const k = req.ip, now = Date.now(), a = (tries.get(k) || []).filter(t => now - t < 15 * 60 * 1000);
+  a.push(now); tries.set(k, a); return a.length > 15;
+}
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const pub = u => ({ id: u.id, email: u.email, name: u.name, role: u.role });
+const json = express.json({ limit: '10kb' });
+app.get('/api/auth/me', (req, res) => res.json({ user: sessionUser(req) && pub(sessionUser(req)) }));
+app.post('/api/auth/register', json, (req, res) => {
+  if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
+  if (!EMAIL.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (pw.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  if (udb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'An account with this email already exists.' });
+  const salt = crypto.randomBytes(16).toString('hex'), first = udb.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
+  const name = (String(req.body.name || '').trim() || email.split('@')[0]).slice(0, 40);
+  const id = udb.prepare('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)').run(email, name, salt, hashPw(pw, salt), first ? 'admin' : 'user').lastInsertRowid;
+  setSession(req, res, id);
+  res.json({ user: pub(udb.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
+});
+app.post('/api/auth/login', json, (req, res) => {
+  if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
+  const u = udb.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const ok = u && crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt)), Buffer.from(u.hash));
+  if (!ok) return res.status(401).json({ error: 'Incorrect email or password.' });
+  setSession(req, res, u.id);
+  res.json({ user: pub(u) });
+});
+app.post('/api/auth/logout', (req, res) => { res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); res.json({ ok: true }); });
+
 // ---------- admin protection ----------
 function admin(req, res) {
+  const u = sessionUser(req);
+  if (u && u.role === 'admin') return true;
   const need = process.env.ADMIN_PASSWORD;
   if (!need) return true;
   const got = Buffer.from(String(req.get('x-admin-password') || ''));
   const want = Buffer.from(need);
   if (got.length === want.length && crypto.timingSafeEqual(got, want)) return true;
-  res.status(401).json({ error: 'Wrong or missing admin password.' });
+  res.status(401).json({ error: process.env.ADMIN_PASSWORD ? 'Sign in as the admin account or enter the admin password.' : 'Not allowed.' });
   return false;
 }
 
@@ -186,7 +241,7 @@ function parseCsv(text, d) {
 }
 const NEED = ['Rank', 'Name', 'Platform', 'Year', 'Genre', 'Publisher', 'NA_Sales', 'EU_Sales', 'JP_Sales', 'Other_Sales', 'Global_Sales'];
 
-app.get('/api/import/config', (_req, res) => res.json({ passwordRequired: !!process.env.ADMIN_PASSWORD }));
+app.get('/api/import/config', (req, res) => { const u = sessionUser(req); res.json({ passwordRequired: !!process.env.ADMIN_PASSWORD && !(u && u.role === 'admin'), admin: !!(u && u.role === 'admin') }); });
 
 app.post('/api/import', express.text({ type: '*/*', limit: '20mb' }), (req, res) => {
   if (!admin(req, res)) return;
