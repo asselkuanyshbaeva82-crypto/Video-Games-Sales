@@ -268,14 +268,23 @@ async function dataPage() {
 async function about() {
   const a = await api('about');
   const cols = [['Rank', 'Integer', 'Overall ranking of the game by global sales in the original file.'], ['Name', 'Text', 'Title of the game.'], ['Platform', 'Text', 'Platform the game was released on (e.g. Wii, PS3, X360).'], ['Year', 'Integer', 'Year of release. Blank for a small number of rows in the source file.'], ['Genre', 'Text', 'Genre of the game (e.g. Sports, Action, Role-Playing).'], ['Publisher', 'Text', 'Publisher of the game. Blank for a small number of rows in the source file.'], ['NA_Sales', 'Decimal', 'North American sales, in millions of units.'], ['EU_Sales', 'Decimal', 'European sales, in millions of units.'], ['JP_Sales', 'Decimal', 'Japanese sales, in millions of units.'], ['Other_Sales', 'Decimal', 'Sales in the rest of the world, in millions of units.'], ['Global_Sales', 'Decimal', 'Total worldwide sales, in millions of units.']];
+  const reg = { NA_Sales: 0, EU_Sales: 1, JP_Sales: 2, Other_Sales: 3 };
+  const cov = (miss) => a.records ? Math.max(0, 100 - miss / a.records * 100) : 0;
+  const covRow = (l, miss) => `<div class="cov"><span>${l}</span><div class="covbar"><i style="width:${cov(miss)}%"></i></div><b>${pct(cov(miss))}</b><small>${f(miss, 0)} missing</small></div>`;
+  const notes = [['info', 'Missing is not zero', 'A blank cell in the source file (mostly release year and publisher) is stored as an empty value. A sales value of 0.00 means the title genuinely recorded no sales in that market.'],
+    ['sliders', 'Rounded regional totals', 'Regional totals may differ slightly from the global column because the original file rounds each figure independently.'],
+    ['game', 'Coverage', 'The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.'],
+    ['table', 'Computed on request', 'Every statistic is computed on request from the stored records — totals, averages and shares are aggregated server-side, never hardcoded.']];
   return () => {
     app.innerHTML = '<div class="page">' + head('About the Dataset', 'Everything in GameScope is computed from one public dataset — here is exactly what it contains.') +
-      `<section class="card"><div class="body"><div class="about-top"><div><h3 style="margin:0;font-size:18px">Video Game Sales</h3><p class="muted" style="margin:4px 0 0">A list of video games with sales greater than 100,000 copies, scraped from VGChartz.</p></div>
-        <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></div>
-        <div class="aboutgrid">${[['Records detected', f(a.records, 0)], ['Attributes', a.attributes], ['Missing years', f(a.missingYears, 0)], ['Missing publishers', f(a.missingPublishers, 0)]].map(([l, v]) => `<div class="tile"><small>${l}</small><b>${v}</b></div>`).join('')}</div>
-        <p class="muted" style="margin:0">File: <b style="color:var(--ink)">${esc(a.file)}</b></p></div></section>` +
-      card('Column definitions', 'All sales figures are measured in millions of units', tbl([{ h: 'Column', f: r => `<code>${r[0]}</code>` }, { h: 'Type', f: r => `<span class="muted">${r[1]}</span>` }, { h: 'Description', f: r => r[2] }], cols)) +
-      card('Data quality notes', '', `<ul><li><b>Missing is not zero.</b> A blank cell in the source file (mostly release year and publisher) is stored as an empty value. A sales value of 0.00 means the title genuinely recorded no sales in that market.</li><li>Regional totals may differ slightly from the global column because the original file rounds each figure independently.</li><li><b>Coverage.</b> The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.</li><li>Every statistic is computed on request from the stored records — totals, averages and shares are aggregated server-side, never hardcoded.</li></ul>`) + '</div>';
+      `<section class="card abhero"><div class="abico">${icon('game', 26)}</div><div class="abtxt"><h3>Video Game Sales</h3><p>A list of video games with sales greater than 100,000 copies, scraped from VGChartz.</p>
+        <div class="abmeta"><span class="fchip">${icon('file', 14)}${esc(a.file)}</span><span class="fchip">${f(a.records, 0)} records · ${a.attributes} attributes</span></div></div>
+        <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></section>
+      <div class="kpis">${[['Records detected', f(a.records, 0), 'table', 'p'], ['Attributes', a.attributes, 'sliders', 'b'], ['Missing years', f(a.missingYears, 0), 'alert', 'o'], ['Missing publishers', f(a.missingPublishers, 0), 'building', 'c']]
+        .map(([l, v, ic, t]) => `<div class="card kpi dx"><small>${l}</small><b>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
+      card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears)}${covRow('Publisher', a.missingPublishers)}</div>`) +
+      card('Column definitions', 'All sales figures are measured in millions of units', `<div class="coldefs">${cols.map(([n, t, d]) => `<div class="cdef"><div class="cdh"><code>${reg[n] != null ? `<i class="rdot" style="background:${REGC[reg[n]]}"></i>` : ''}${n}</code><span class="ty ty-${t}">${t}</span></div><p>${d}</p></div>`).join('')}</div>`) +
+      `<div class="notes">${notes.map(([ic, t, d]) => `<div class="card note"><i class="ico t-p">${icon(ic, 18)}</i><div><b>${t}</b><p>${d}</p></div></div>`).join('')}</div></div>`;
   };
 }
 
