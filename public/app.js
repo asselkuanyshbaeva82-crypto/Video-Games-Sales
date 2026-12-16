@@ -1,174 +1,386 @@
 const $ = s => document.querySelector(s);
 const app = $('#app');
-const COLORS = ['#4f46e5','#06b6d4','#f59e0b','#ef4444','#10b981','#8b5cf6','#ec4899','#64748b','#0ea5e9','#84cc16','#f97316','#14b8a6'];
-const ROUTES = [
-  ['/', 'Overview', overview], ['/games', 'Games Explorer', games], ['/genres', 'Genre Analysis', genres],
-  ['/platforms', 'Platform Analysis', platforms], ['/publishers', 'Publisher Analytics', publishers],
-  ['/regions', 'Regional Sales', regions], ['/data', 'Data Explorer', dataExplorer], ['/about', 'About Dataset', about], ['/import', 'Import Dataset', importPage],
-];
-const api = u => fetch('/api/' + u).then(r => r.json());
+const COLORS = ['#7c3aed', '#3b5bdb', '#4a9fe0', '#e8a33d', '#ec4899', '#10b981', '#f97316', '#14b8a6', '#8b5cf6', '#64748b', '#ef4444', '#84cc16'];
+
+// ---------- icons (Lucide paths) ----------
+const P = {
+  dash: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  game: '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/>',
+  shapes: '<path d="M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z"/><rect x="3" y="14" width="7" height="7" rx="1"/><circle cx="17.5" cy="17.5" r="3.5"/>',
+  monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>',
+  building: '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+  table: '<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+  dollar: '<line x1="12" x2="12" y1="2" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+  file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  sliders: '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+};
+const icon = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+// ---------- helpers ----------
+const esc = s => String(s ?? '—').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f = (n, d = 2) => n == null ? '—' : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
-const esc = s => String(s ?? '—').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let charts = [];
-const head = (t, s) => `<h1>${t}</h1><p class="sub">${s}</p>`;
-const kpi = (l, v, s) => `<div class="card kpi"><small>${l}</small><b>${v}</b><span>${s}</span></div>`;
-const box = (t, inner) => `<section class="card"><h2>${t}</h2>${inner}</section>`;
-const canvas = id => `<div class="chart"><canvas id="${id}"></canvas></div>`;
-function chart(id, cfg) {
-  const opts = cfg.options || {};
-  charts.push(new Chart($('#' + id), { ...cfg, options: { responsive: true, maintainAspectRatio: false, ...opts } }));
-}
-const pal = n => Array.from({ length: n }, (_, i) => COLORS[i % COLORS.length]);
-function table(cols, rows, sortable) {
-  return `<div class="tbl"><table><thead><tr>${cols.map(c => `<th class="${c.n ? 'n ' : ''}${sortable ? 's' : ''}" data-k="${c.k}">${c.h}</th>`).join('')}</tr></thead><tbody>${
+const fM = n => f(n, 2) + 'M';
+const pct = n => f(n, 1) + '%';
+const api = async u => {
+  const r = await fetch('/api/' + u);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+};
+
+// ---------- state ----------
+const F = { year: '', genre: '', platform: '', publisher: '' };     // shared filters
+const TS = { q: '', sort: 'rank', dir: 'asc', page: 1 };            // games table state
+let CMP = [];                                                       // compared platforms
+let REGION = 'NA';
+const PS = { q: '', page: 1 };                                      // publisher list
+let OPTS = null, STATUS = { records: 0 }, charts = [], tok = 0;
+const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...F, ...extra }).filter(([, v]) => v !== '' && v != null)).toString();
+
+// ---------- ui building blocks ----------
+const head = (t, s, right = '') => `<div class="head"><div><h1>${t}</h1><p class="sub">${s}</p></div>${right}</div>`;
+const card = (t, s, body) => `<section class="card"><header><h3>${t}</h3>${s ? `<p>${s}</p>` : ''}</header><div class="body">${body}</div></section>`;
+const kpi = (l, v, d, ic, tint) => `<div class="card kpi"><small>${l}</small><b>${v}</b><span>${d}</span><i class="ico t-${tint}">${icon(ic, 20)}</i></div>`;
+const chartBox = (id, h = 300) => `<div class="chart" style="height:${h}px"><canvas id="${id}"></canvas></div>`;
+const emptyCard = () => `<div class="card empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span><button class="btn" data-reset>${icon('reset', 16)}Reset filters</button></div>`;
+const importBtn = `<a class="btn" href="/import" data-link>${icon('upload', 16)}Import dataset</a>`;
+function tbl(cols, rows) {
+  return `<div class="tbl-wrap"><table class="t"><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${
     rows.map(r => `<tr>${cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.f ? c.f(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
-const share = (v, max) => `<div class="bar"><i style="width:${max ? (100 * v / max).toFixed(1) : 0}%"></i></div>`;
+const FLT = [['year', 'All years', 'years'], ['genre', 'All genres', 'genres'], ['platform', 'All platforms', 'platforms'], ['publisher', 'All publishers', 'publishers']];
+function filterBar(hide = []) {
+  return `<div class="card filters"><span class="flabel">${icon('sliders', 16)}Filters</span>${FLT.filter(x => !hide.includes(x[0])).map(([k, l, o]) =>
+    `<select data-flt="${k}" aria-label="${l}"><option value="">${l}</option>${OPTS[o].map(v => `<option value="${esc(v)}"${String(F[k]) === String(v) ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}</div>`;
+}
+const chipRow = (label, items, isOn, attr) => `<div class="${label ? 'card chips' : 'chips plain'}">${label ? `<span class="cl">${label}</span>` : ''}<div class="chiprow">${items.map(([v, l]) =>
+  `<button class="chip${isOn(v) ? ' on' : ''}" ${attr}="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
+
+// ---------- charts ----------
+Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+Chart.defaults.font.size = 12;
+Chart.defaults.color = '#64748b';
+const base = { responsive: true, maintainAspectRatio: false };
+const gridY = { grid: { color: '#e5e7eb' }, border: { display: false, dash: [4, 4] }, beginAtZero: true };
+const noGrid = { grid: { display: false }, border: { display: false } };
+const mk = (id, cfg) => { const el = document.getElementById(id); if (el) charts.push(new Chart(el, cfg)); };
+const fmtM = v => f(v, 2) + 'M';
+function barChart(id, labels, sets, o = {}) {
+  const { horizontal = false, stacked = false, fmt = fmtM, legend = false } = o;
+  const val = { ...gridY, stacked, ticks: { padding: 6, callback: v => fmt(v) } }, cat = { ...noGrid, stacked };
+  mk(id, { type: 'bar', data: { labels, datasets: sets.map(s => ({ borderRadius: stacked ? 0 : 6, maxBarThickness: 48, backgroundColor: COLORS[0], ...s })) },
+    options: { ...base, indexAxis: horizontal ? 'y' : 'x', scales: horizontal ? { x: val, y: cat } : { x: cat, y: val },
+      plugins: { legend: { display: legend, position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label ? c.dataset.label + ': ' : ''}${fmt(horizontal ? c.parsed.x : c.parsed.y)}` } } } } });
+}
+function donut(id, labels, data, fmt = fmtM) {
+  mk(id, { type: 'doughnut', data: { labels, datasets: [{ data, backgroundColor: COLORS, borderWidth: 2, borderColor: '#fff' }] },
+    options: { ...base, cutout: '60%', plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 14 } },
+      tooltip: { callbacks: { label: c => `${c.label}: ${fmt(c.parsed)}` } } } } });
+}
+function lineChart(id, labels, sets, fmt = fmtM) {
+  mk(id, { type: 'line', data: { labels, datasets: sets.map((s, i) => ({ borderColor: COLORS[i % COLORS.length], backgroundColor: COLORS[i % COLORS.length] + '22', pointRadius: 0, pointHoverRadius: 4, tension: .3, borderWidth: 2, ...s })) },
+    options: { ...base, interaction: { mode: 'index', intersect: false }, scales: { x: { ...noGrid, ticks: { maxTicksLimit: 12 } }, y: { ...gridY, ticks: { padding: 6, callback: v => fmt(v) } } },
+      plugins: { legend: { display: sets.length > 1, position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(c.parsed.y)}` } } } } });
+}
+const years = rows => [...new Set(rows.map(r => r.year))].sort((a, b) => a - b);
 
 // ---------- pages ----------
 async function overview() {
-  const d = await api('summary');
-  if (!d.games) { app.innerHTML = head('Video Game Sales Overview', 'Explore global video game sales, market trends, platforms, and genres.') + box('Analytics need the Kaggle dataset', '<p>GameScope calculates every figure from imported records. Import the original vgsales.csv file and this page fills in immediately.</p><p><a class="link" href="/import" id="goimp">Import dataset</a></p>'); return; }
-  app.innerHTML = head('Video Game Sales Overview', 'Explore global video game sales, market trends, platforms, and genres.') +
-    `<div class="grid g4">${kpi('Total Games', f(d.games, 0), 'Records in dataset')}${kpi('Total Global Sales', f(d.sales, 1) + 'M', 'Millions of units')}${kpi('Publishers', f(d.publishers, 0), 'Distinct publishers')}${kpi('Platforms', f(d.platforms, 0), 'Distinct platforms')}</div>
-    <div class="grid g2" style="margin-top:16px">${box('Global sales by release year', canvas('c1'))}${box('Sales by genre', canvas('c2'))}${box('Top 10 platforms', canvas('c3'))}
-    ${box('Top 10 games of all time', table([{ k: 'title', h: 'Game' }, { k: 'platform', h: 'Platform' }, { k: 'genre', h: 'Genre' }, { k: 'global_sales', h: 'Sales (M)', n: 1 }], d.topGames))}</div>`;
-  chart('c1', { type: 'line', data: { labels: d.byYear.map(r => r.year), datasets: [{ label: 'Sales (M)', data: d.byYear.map(r => r.sales), borderColor: COLORS[0], backgroundColor: COLORS[0] + '33', fill: true, tension: .3, pointRadius: 0 }] }, options: { plugins: { legend: { display: false } } } });
-  chart('c2', { type: 'doughnut', data: { labels: d.byGenre.map(r => r.name), datasets: [{ data: d.byGenre.map(r => r.sales), backgroundColor: pal(12), borderWidth: 0 }] }, options: { plugins: { legend: { position: 'right' } } } });
-  chart('c3', { type: 'bar', data: { labels: d.byPlatform.map(r => r.name), datasets: [{ label: 'Sales (M)', data: d.byPlatform.map(r => r.sales), backgroundColor: COLORS[1] }] }, options: { plugins: { legend: { display: false } } } });
-}
-
-async function games() {
-  const fl = await api('filters');
-  const st = { q: '', platform: '', genre: '', publisher: '', year: '', sort: 'rank', dir: 'asc', page: 1 };
-  const opt = (a, label) => `<option value="">${label}</option>` + a.map(x => `<option>${esc(x)}</option>`).join('');
-  app.innerHTML = head('Games Explorer', 'Browse every game record with search, filters and sorting.') +
-    `<div class="tools"><input type="search" id="q" placeholder="Search games by title">
-     <select id="platform">${opt(fl.platforms, 'All platforms')}</select><select id="genre">${opt(fl.genres, 'All genres')}</select>
-     <select id="year">${opt(fl.years, 'All years')}</select><select id="publisher">${opt(fl.publishers, 'All publishers')}</select></div>
-     <section class="card"><div id="out"></div><div class="pager" id="pg"></div></section>`;
-  const cols = [['rank', 'Rank', 1], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'],
-    ['na', 'NA', 1], ['eu', 'EU', 1], ['jp', 'JP', 1], ['other', 'Other', 1], ['global', 'Global', 1]].map(([k, h, n]) => ({ k, h: h + (st.sort === k ? (st.dir === 'asc' ? ' ▲' : ' ▼') : ''), n }));
-  async function load() {
-    const p = new URLSearchParams({ ...st, limit: 25 });
-    const d = await api('games?' + p);
-    const cs = cols.map(c => ({ ...c, h: c.h.replace(/ [▲▼]$/, '') + (st.sort === c.k ? (st.dir === 'asc' ? ' ▲' : ' ▼') : '') }));
-    $('#out').innerHTML = table(cs, d.rows, true);
-    $('#pg').innerHTML = `<span>${f(d.total, 0)} games</span><button class="b" id="pv" ${d.page <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${d.page} of ${d.pages || 1}</span><button class="b" id="nx" ${d.page >= d.pages ? 'disabled' : ''}>Next</button>`;
-    $('#pv').onclick = () => { st.page--; load(); }; $('#nx').onclick = () => { st.page++; load(); };
-    document.querySelectorAll('th.s').forEach(th => th.onclick = () => { const k = th.dataset.k; st.dir = st.sort === k && st.dir === 'asc' ? 'desc' : 'asc'; st.sort = k; st.page = 1; load(); });
-  }
-  let t; $('#q').oninput = e => { clearTimeout(t); t = setTimeout(() => { st.q = e.target.value; st.page = 1; load(); }, 250); };
-  ['platform', 'genre', 'year', 'publisher'].forEach(k => $('#' + k).onchange = e => { st[k] = e.target.value; st.page = 1; load(); });
-  load();
-}
-
-const aggCols = (first) => [first, { k: 'games', h: 'Games', n: 1, f: r => f(r.games, 0) }, { k: 'sales', h: 'Global (M)', n: 1, f: r => f(r.sales) }, { k: 'avg', h: 'Avg / game (M)', n: 1, f: r => f(r.avg, 3) },
-  { k: 'na', h: 'NA', n: 1, f: r => f(r.na) }, { k: 'eu', h: 'EU', n: 1, f: r => f(r.eu) }, { k: 'jp', h: 'JP', n: 1, f: r => f(r.jp) }, { k: 'other', h: 'Other', n: 1, f: r => f(r.other) }];
-const stacked = { scales: { x: { stacked: true }, y: { stacked: true } } };
-const regionSets = rows => [['na', 'North America'], ['eu', 'Europe'], ['jp', 'Japan'], ['other', 'Other']].map(([k, l], i) => ({ label: l, data: rows.map(r => r[k]), backgroundColor: COLORS[i] }));
-
-async function genres() {
-  const d = await api('genres');
-  const top = d.rows.slice(0, 5).map(r => r.name), years = [...new Set(d.byYear.map(r => r.year))];
-  app.innerHTML = head('Genre Analysis', 'Which genres sell the most, and where.') +
-    `<div class="grid g2">${box('Global sales by genre', canvas('c1'))}${box('Regional mix by genre', canvas('c2'))}</div>
-     <div style="margin-top:16px">${box('Top 5 genres over time', canvas('c3'))}</div>
-     <div style="margin-top:16px">${box('All genres', table(aggCols({ k: 'name', h: 'Genre' }), d.rows))}</div>`;
-  chart('c1', { type: 'bar', data: { labels: d.rows.map(r => r.name), datasets: [{ label: 'Sales (M)', data: d.rows.map(r => r.sales), backgroundColor: COLORS[0] }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
-  chart('c2', { type: 'bar', data: { labels: d.rows.map(r => r.name), datasets: regionSets(d.rows) }, options: { indexAxis: 'y', scales: { x: { stacked: true }, y: { stacked: true } } } });
-  chart('c3', { type: 'line', data: { labels: years, datasets: top.map((g, i) => ({ label: g, borderColor: COLORS[i], backgroundColor: COLORS[i], pointRadius: 0, tension: .3, data: years.map(y => d.byYear.find(r => r.year === y && r.name === g)?.sales ?? 0) })) } });
-}
-
-async function platforms() {
-  const d = await api('platforms'), max = d.rows[0]?.sales;
-  const top = d.rows.slice(0, 12);
-  app.innerHTML = head('Platform Analysis', 'Compare consoles and handhelds by lifetime sales.') +
-    `<div class="grid g2">${box('Sales by platform (top 12)', canvas('c1'))}${box('Sales by manufacturer', canvas('c2'))}</div>
-     <div style="margin-top:16px">${box('All platforms', table(aggCols({ k: 'name', h: 'Platform' }).concat([{ k: 'manufacturer', h: 'Maker' }, { k: 'first', h: 'Active', f: r => `${r.first ?? '—'}–${r.last ?? '—'}` }, { k: 'sales', h: 'Share', f: r => share(r.sales, max) }]), d.rows))}</div>`;
-  chart('c1', { type: 'bar', data: { labels: top.map(r => r.name), datasets: regionSets(top) }, options: stacked });
-  chart('c2', { type: 'doughnut', data: { labels: d.byManufacturer.map(r => r.name), datasets: [{ data: d.byManufacturer.map(r => r.sales), backgroundColor: pal(9), borderWidth: 0 }] }, options: { plugins: { legend: { position: 'right' } } } });
-}
-
-async function publishers() {
-  const d = await api('publishers?limit=25'), max = d.rows[0]?.sales, top = d.rows.slice(0, 10);
-  app.innerHTML = head('Publisher Analytics', `Top 25 of ${f(d.total, 0)} publishers by global sales.`) +
-    `<div class="grid g2">${box('Top 10 publishers', canvas('c1'))}${box('Games released vs. avg sales per game', canvas('c2'))}</div>
-     <div style="margin-top:16px">${box('Top publishers', table(aggCols({ k: 'name', h: 'Publisher' }).concat([{ k: 's', h: 'Share', f: r => share(r.sales, max) }]), d.rows))}</div>`;
-  chart('c1', { type: 'bar', data: { labels: top.map(r => r.name), datasets: [{ label: 'Sales (M)', data: top.map(r => r.sales), backgroundColor: COLORS[0] }] }, options: { indexAxis: 'y', plugins: { legend: { display: false } } } });
-  chart('c2', { type: 'scatter', data: { datasets: [{ label: 'Publisher', data: d.rows.map(r => ({ x: r.games, y: r.avg, n: r.name })), backgroundColor: COLORS[2] }] },
-    options: { scales: { x: { title: { display: true, text: 'Games' } }, y: { title: { display: true, text: 'Avg sales / game (M)' } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => `${c.raw.n}: ${c.raw.x} games, ${c.raw.y}M avg` } } } } });
-}
-
-async function regions() {
-  const d = await api('regions'), tot = d.totals.reduce((a, r) => a + r.sales, 0);
-  const gs = [...new Set(d.genreShare.map(r => r.genre))], rg = d.totals.map(r => r.code);
-  app.innerHTML = head('Regional Sales', 'How each market contributes to global sales.') +
-    `<div class="grid g4">${d.totals.map(r => kpi(r.name, f(r.sales, 1) + 'M', f(100 * r.sales / tot, 1) + '% of total')).join('')}</div>
-     <div class="grid g2" style="margin-top:16px">${box('Sales by region over time', canvas('c1'))}${box('Genre share within each region (%)', canvas('c2'))}</div>`;
-  chart('c1', { type: 'line', data: { labels: d.byYear.map(r => r.year), datasets: [['na', 'North America'], ['eu', 'Europe'], ['jp', 'Japan'], ['other', 'Other']].map(([k, l], i) => ({ label: l, data: d.byYear.map(r => r[k]), borderColor: COLORS[i], pointRadius: 0, tension: .3 })) } });
-  chart('c2', { type: 'bar', data: { labels: rg, datasets: gs.map((g, i) => ({ label: g, backgroundColor: COLORS[i], data: rg.map(c => d.genreShare.find(r => r.genre === g && r.region === c)?.share_pct ?? 0) })) }, options: stacked });
-}
-
-async function dataExplorer() {
-  const st = { table: '', page: 1 };
-  async function load() {
-    const d = await api(`data?table=${st.table}&page=${st.page}`); st.table = d.table;
-    const keys = Object.keys(d.rows[0] || {});
-    app.innerHTML = head('Data Explorer', 'Read-only view of every table and view in the SQLite database.') +
-      `<div class="tools"><select id="tb">${d.tables.map(t => `<option ${t === d.table ? 'selected' : ''}>${t}</option>`).join('')}</select><span class="muted" style="align-self:center">${f(d.total, 0)} rows</span></div>
-       <section class="card">${table(keys.map(k => ({ k, h: k })), d.rows)}<div class="pager"><button class="b" id="pv" ${d.page <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${d.page} of ${d.pages || 1}</span><button class="b" id="nx" ${d.page >= d.pages ? 'disabled' : ''}>Next</button></div></section>`;
-    $('#tb').onchange = e => { st.table = e.target.value; st.page = 1; load(); };
-    $('#pv').onclick = () => { st.page--; load(); }; $('#nx').onclick = () => { st.page++; load(); };
-  }
-  load();
-}
-
-async function about() {
-  const d = await api('about');
-  const cols = [['Rank', 'Integer', 'Overall ranking of the game by global sales in the original file.'], ['Name', 'Text', 'Title of the game.'], ['Platform', 'Text', 'Platform the game was released on (e.g. Wii, PS3, X360).'], ['Year', 'Integer', 'Year of release. Blank for a small number of rows in the source file.'], ['Genre', 'Text', 'Genre of the game (e.g. Sports, Action, Role-Playing).'], ['Publisher', 'Text', 'Publisher of the game. Blank for a small number of rows in the source file.'], ['NA_Sales', 'Decimal', 'North American sales, in millions of units.'], ['EU_Sales', 'Decimal', 'European sales, in millions of units.'], ['JP_Sales', 'Decimal', 'Japanese sales, in millions of units.'], ['Other_Sales', 'Decimal', 'Sales in the rest of the world, in millions of units.'], ['Global_Sales', 'Decimal', 'Total worldwide sales, in millions of units.']];
-  app.innerHTML = head('About the Dataset', 'Everything in GameScope is computed from one public dataset — here is exactly what it contains.') +
-    `${box('Video Game Sales', `<p>A list of video games with sales greater than 100,000 copies, scraped from VGChartz. <a class="link" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source</a></p>
-      <div class="grid g4">${kpi('Records', f(d.records, 0), 'game releases')}${kpi('Attributes', d.attributes, 'columns')}${kpi('Missing years', d.missingYears, 'releases')}${kpi('Missing publishers', d.missingPublishers, 'releases')}</div>`)}
-     <div style="margin-top:16px">${box('Column definitions', `<p class="muted">All sales figures are measured in millions of units.</p>` + table([{ k: 0, h: 'Column' }, { k: 1, h: 'Type' }, { k: 2, h: 'Description' }], cols))}</div>
-     <div style="margin-top:16px">${box('Database tables', table([{ k: 'name', h: 'Table' }, { k: 'rows', h: 'Rows', n: 1, f: r => f(r.rows, 0) }], d.tables))}</div>
-     <div style="margin-top:16px">${box('Data quality notes', `<ul><li><b>Missing is not zero.</b> A blank cell (mostly release year and publisher) is stored as NULL. A sales value of 0.00 means the title recorded no sales in that market.</li><li>Regional totals may differ slightly from the global column because the original file rounds each figure independently.</li><li><b>Coverage.</b> Only titles that sold more than 100,000 copies are included, so indie and digital-only releases are underrepresented.</li><li>Every statistic is computed on request from the database on the server, never hardcoded.</li></ul>`)}</div>`;
-}
-
-async function importPage() {
-  const cur = await api('about'), cfg = await api('import/config');
-  app.innerHTML = head('Import Dataset', 'Load the original vgsales.csv from Kaggle. The import replaces all games currently in the database.') +
-    box('Upload CSV', `<div class="drop"><input type="file" id="file" accept=".csv,text/csv"><p class="muted" id="fn">Choose vgsales.csv (columns: ${['Rank','Name','Platform','Year','Genre','Publisher','NA_Sales','EU_Sales','JP_Sales','Other_Sales','Global_Sales'].join(', ')})</p>
-      ${cfg.passwordRequired ? '<p><input type="password" id="pw" placeholder="Admin password" autocomplete="current-password"></p>' : ''}<button class="b" id="go" disabled>Import dataset</button></div><p id="msg" aria-live="polite"></p>
-      <p class="muted">Currently in the database: ${f(cur.records, 0)} game releases.</p>`);
-  const file = $('#file'), go = $('#go'), msg = $('#msg');
-  file.onchange = () => { go.disabled = !file.files[0]; if (file.files[0]) $('#fn').textContent = file.files[0].name; };
-  go.onclick = async () => {
-    go.disabled = true; msg.className = 'muted'; msg.textContent = 'Importing… this takes a few seconds.';
-    try {
-      const r = await fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'x-admin-password': $('#pw')?.value || '' }, body: await file.files[0].text() });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error);
-      msg.className = 'ok';
-      msg.innerHTML = `Imported ${f(d.imported, 0)} games. Skipped ${f(d.skipped, 0)} invalid rows and ${f(d.duplicates, 0)} duplicates. <a class="link" href="/" id="gohome">Open the overview</a>`;
-    } catch (e) { msg.className = 'err'; msg.textContent = e.message; go.disabled = false; }
+  const d = await api('summary?' + qs());
+  return () => {
+    app.innerHTML = '<div class="page">' + head('Video Game Sales Overview', 'Explore global video game sales, market trends, platforms, and genres.', importBtn) + filterBar() + (!d.games ? emptyCard() :
+      `<div class="kpis">${kpi('Total Games', f(d.games, 0), 'Records in dataset', 'game', 'p')}${kpi('Total Global Sales', fM(d.sales), 'Millions of units', 'dollar', 'b')}${kpi('Publishers', f(d.publishers, 0), 'Distinct publishers', 'building', 'c')}${kpi('Platforms', f(d.platforms, 0), 'Distinct platforms', 'monitor', 'o')}</div>` +
+      card('Global Sales by Genre', 'Total global sales per genre, sorted descending', chartBox('c1')) +
+      `<div class="two">${card('Global sales by release year', 'Total sales of games released each year', chartBox('c2'))}${card('Top 10 platforms', 'Platforms ranked by global sales', chartBox('c3'))}</div>` +
+      card('Top 10 games of all time', 'Best-selling titles in the current selection', tbl([{ h: 'Game', k: 'title' }, { h: 'Platform', k: 'platform' }, { h: 'Genre', k: 'genre' }, { h: 'Publisher', k: 'publisher' }, { h: 'Global sales', n: 1, f: r => `<b>${fM(r.global_sales)}</b>` }], d.topGames))) + '</div>';
+    if (!d.games) return;
+    barChart('c1', d.byGenre.map(r => r.name), [{ data: d.byGenre.map(r => r.sales) }]);
+    lineChart('c2', d.byYear.map(r => r.year), [{ label: 'Global sales', data: d.byYear.map(r => r.sales), fill: true }]);
+    barChart('c3', d.byPlatform.map(r => r.name), [{ data: d.byPlatform.map(r => r.sales), backgroundColor: COLORS[2] }]);
   };
 }
 
-// ---------- router ----------
-function render() {
-  charts.forEach(c => c.destroy()); charts = [];
-  const p = location.pathname.replace(/\/$/, '') || '/';
-  const r = ROUTES.find(x => x[0] === p) || ROUTES[0];
-  $('#nav').innerHTML = ROUTES.slice(0, 8).map(([h, l]) => `<a href="${h}" class="${h === r[0] ? 'on' : ''}" title="${l}"><span>${l}</span></a>`).join('');
-  document.title = `${r[1]} — GameScope`;
-  app.innerHTML = '<p class="muted">Loading…</p>';
-  r[2]().catch(e => app.innerHTML = `<p>Could not load data: ${esc(e.message)}</p>`);
+const aggCols = first => [first, { h: 'Games', n: 1, f: r => f(r.games, 0) }, { h: 'Global sales', n: 1, f: r => fM(r.sales) }, { h: 'Avg / game', n: 1, f: r => fM(r.avg) },
+  { h: 'NA', n: 1, f: r => fM(r.na) }, { h: 'EU', n: 1, f: r => fM(r.eu) }, { h: 'JP', n: 1, f: r => fM(r.jp) }, { h: 'Other', n: 1, f: r => fM(r.other) }];
+const regionSets = rows => [['na', 'North America'], ['eu', 'Europe'], ['jp', 'Japan'], ['other', 'Other']].map(([k, l], i) => ({ label: l, data: rows.map(r => r[k]), backgroundColor: COLORS[i] }));
+
+async function genres() {
+  const d = await api('genres?' + qs());
+  return () => {
+    const rows = d.rows, yrs = years(d.byYear), top = [...new Set(d.byYear.map(r => r.name))];
+    app.innerHTML = '<div class="page">' + head('Genre Analysis', 'Compare genres by volume, revenue and regional performance across the dataset.', importBtn) + filterBar(['genre']) +
+      chipRow('', [['', 'All genres'], ...OPTS.genres.map(g => [g, g])], v => v === F.genre, 'data-chip="genre" data-val') + (!rows.length ? emptyCard() :
+      `<div class="two">${card('Genre sales', 'Total global sales per genre', chartBox('c1'))}${card('Genre distribution', 'Share of games per genre', chartBox('c2'))}</div>
+       <div class="two">${card('Average sales comparison', 'Average global sales per game, in millions', chartBox('c3'))}${card('Regional performance', 'Regional sales stacked per genre', chartBox('c4'))}</div>` +
+      card('Genre trends over time', 'Global sales by release year for the five biggest genres', chartBox('c5')) +
+      card('Genre breakdown', 'All genres in the current selection', tbl(aggCols({ h: 'Genre', k: 'name' }), rows))) + '</div>';
+    if (!rows.length) return;
+    barChart('c1', rows.map(r => r.name), [{ data: rows.map(r => r.sales) }]);
+    donut('c2', rows.map(r => r.name), rows.map(r => r.games), v => f(v, 0) + ' games');
+    barChart('c3', rows.map(r => r.name), [{ data: rows.map(r => r.avg), backgroundColor: COLORS[1] }]);
+    barChart('c4', rows.map(r => r.name), regionSets(rows), { stacked: true, legend: true });
+    lineChart('c5', yrs, top.map(g => ({ label: g, data: yrs.map(y => (d.byYear.find(r => r.year === y && r.name === g) || {}).sales ?? 0) })));
+  };
 }
+
+async function platforms() {
+  const d = await api('platforms?' + qs({ platform: '', compare: CMP.join(',') }));
+  CMP = d.compare;
+  return () => {
+    const rows = d.rows, sel = rows.filter(r => CMP.includes(r.name)), yrs = years(d.trend);
+    app.innerHTML = '<div class="page">' + head('Platform Analysis', 'Compare platforms by catalogue size, revenue, lifespan and regional strength.', importBtn) + filterBar(['platform']) +
+      (!rows.length ? emptyCard() :
+      chipRow('Compare platforms (up to 4)', rows.slice(0, 12).map(r => [r.name, r.name]), v => CMP.includes(v), 'data-cmp') +
+      `<div class="two">${card('Top 10 platforms by global sales', 'Total sales across the whole catalogue', chartBox('c1'))}${card('Platform sales distribution', 'Share of global sales, top 8 platforms', chartBox('c2'))}</div>
+       <div class="two">${card('Platform popularity over time', 'Global sales by release year for the selected platforms', chartBox('c3'))}${card('Regional strength', 'Regional sales for the selected platforms', chartBox('c4'))}</div>` +
+      card('Platform comparison', 'Selected platforms side by side', tbl([{ h: 'Platform', k: 'name' }, { h: 'Maker', k: 'manufacturer' }, { h: 'Active', f: r => `${r.first ?? '—'}–${r.last ?? '—'}` }, ...aggCols({}).slice(1)], sel))) + '</div>';
+    if (!rows.length) return;
+    const t = rows.slice(0, 10), t8 = rows.slice(0, 8);
+    barChart('c1', t.map(r => r.name), [{ data: t.map(r => r.sales), backgroundColor: t.map((_, i) => COLORS[i % COLORS.length]) }], { horizontal: true });
+    donut('c2', t8.map(r => r.name), t8.map(r => r.sales));
+    lineChart('c3', yrs, CMP.map(p => ({ label: p, data: yrs.map(y => (d.trend.find(r => r.year === y && r.name === p) || {}).sales ?? null), spanGaps: true })));
+    barChart('c4', sel.map(r => r.name), regionSets(sel), { stacked: true, legend: true });
+  };
+}
+
+async function publishers() {
+  const d = await api('publishers?' + qs({ publisher: '' }));
+  return () => {
+    const rows = d.rows, total = rows.reduce((a, r) => a + r.sales, 0), games = rows.reduce((a, r) => a + r.games, 0);
+    app.innerHTML = '<div class="page">' + head('Publisher Analytics', 'Find the studios behind the catalogue — output, revenue and hit titles.', `<span class="pill-out">${f(rows.length, 0)} publishers · ${fM(total)}</span>`) + filterBar(['publisher']) +
+      (!rows.length ? emptyCard() :
+      `<div class="two">${card('Top 10 publishers', 'Global sales by publisher', chartBox('c1'))}${card('Publisher sales distribution', 'Share of global sales, top 8 publishers', chartBox('c2'))}</div>
+       <section class="card tcard"><header><h3>Publisher list</h3><p id="plist-sub"></p></header>
+       <div class="ttools"><label class="search">${icon('search', 16)}<input id="pq" type="search" placeholder="Search publishers..." value="${esc(PS.q)}"></label></div>
+       <div class="tbl-wrap"><table class="t"><thead><tr><th>Publisher</th><th class="n">Games</th><th class="n">Global sales</th><th class="n">Avg per game</th><th>Share</th><th>Most successful game</th></tr></thead><tbody id="pbody"></tbody></table></div>
+       <div class="pager" id="ppager"></div></section>`) + '</div>';
+    if (!rows.length) return;
+    const t = rows.slice(0, 10), t8 = rows.slice(0, 8);
+    barChart('c1', t.map(r => r.name), [{ data: t.map(r => r.sales) }], { horizontal: true });
+    donut('c2', t8.map(r => r.name), t8.map(r => r.sales));
+    const PER = 15;
+    window.drawPubs = () => {
+      const q = PS.q.trim().toLowerCase(), list = q ? rows.filter(r => r.name.toLowerCase().includes(q)) : rows;
+      const pages = Math.max(1, Math.ceil(list.length / PER)); PS.page = Math.min(PS.page, pages);
+      const slice = list.slice((PS.page - 1) * PER, PS.page * PER);
+      $('#plist-sub').textContent = `${f(list.length, 0)} of ${f(rows.length, 0)} publishers · ${f(games, 0)} games`;
+      $('#pbody').innerHTML = slice.map(r => `<tr><td class="strong">${esc(r.name)}</td><td class="n">${f(r.games, 0)}</td><td class="n">${fM(r.sales)}</td><td class="n">${fM(r.avg)}</td>
+        <td><span class="bar"><i style="width:${Math.min(100, 100 * r.sales / rows[0].sales).toFixed(1)}%"></i></span>${pct(100 * r.sales / total)}</td><td>${esc(r.top)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted center">No publishers match your search.</td></tr>';
+      $('#ppager').innerHTML = `<span>Showing ${f(list.length ? (PS.page - 1) * PER + 1 : 0, 0)}–${f(Math.min(PS.page * PER, list.length), 0)} of ${f(list.length, 0)}</span><div class="pg"><button class="btn sm" data-ppg="-1" ${PS.page <= 1 ? 'disabled' : ''}>‹ Prev</button><span>Page ${PS.page}</span><button class="btn sm" data-ppg="1" ${PS.page >= pages ? 'disabled' : ''}>Next ›</button></div>`;
+    };
+    window.drawPubs();
+  };
+}
+
+const REGIONS = [['NA', 'North America'], ['EU', 'Europe'], ['JP', 'Japan'], ['Other', 'Other']];
+async function regions() {
+  const d = await api('regions?' + qs({ region: REGION }));
+  return () => {
+    const tot = Object.values(d.totals).reduce((a, b) => a + b, 0), name = (REGIONS.find(r => r[0] === REGION) || [])[1], mine = d.totals[REGION];
+    const tg = d.topGenres[0], tp = d.topPlatforms[0], none = !tot;
+    app.innerHTML = '<div class="page">' + head('Regional Sales Analysis', 'Break the market down by region — what sells, where, and by how much.', `<span class="pill-out">Total across regions: ${fM(tot)}</span>`) + filterBar() +
+      chipRow('', REGIONS, v => v === REGION, 'data-region') +
+      `<div class="kpis">${[[`${name} sales`, fM(mine), 'Millions of units'], ['Market share', pct(tot ? 100 * mine / tot : 0), 'Of all regional sales'],
+        ['Top genre', tg && tg.sales ? esc(tg.name) : '—', tg && tg.sales ? fM(tg.sales) : 'No data'], ['Top platform', tp && tp.sales ? esc(tp.name) : '—', tp && tp.sales ? fM(tp.sales) : 'No data']]
+        .map(([l, v, s]) => `<div class="card kpi"><small>${l}</small><b>${v}</b><span>${s}</span></div>`).join('')}</div>` +
+      (none ? `<div class="two">${card('Regional comparison', 'Total sales by region', '<div class="empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span></div>')}${card('Regional market share', 'Share of global sales by region', '<div class="empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span></div>')}</div>` :
+      `<div class="two">${card('Regional comparison', 'Total sales by region', chartBox('c1'))}${card('Regional market share', 'Share of global sales by region', chartBox('c2'))}</div>
+       <div class="two">${card(`Top genres in ${name}`, 'Sales by genre in the selected region', chartBox('c3'))}${card(`Top platforms in ${name}`, 'Sales by platform in the selected region', chartBox('c4'))}</div>` +
+       card('Sales by region over time', 'Sales by release year', chartBox('c5'))) + '</div>';
+    if (none) return;
+    barChart('c1', REGIONS.map(r => r[1]), [{ data: REGIONS.map(r => d.totals[r[0]]), backgroundColor: REGIONS.map((r, i) => r[0] === REGION ? COLORS[0] : '#c9bdf0') }]);
+    donut('c2', REGIONS.map(r => r[1]), REGIONS.map(r => d.totals[r[0]]));
+    barChart('c3', d.topGenres.map(r => r.name), [{ data: d.topGenres.map(r => r.sales) }], { horizontal: true });
+    barChart('c4', d.topPlatforms.map(r => r.name), [{ data: d.topPlatforms.map(r => r.sales), backgroundColor: COLORS[2] }], { horizontal: true });
+    lineChart('c5', d.byYear.map(r => r.year), REGIONS.map(([k, l]) => ({ label: l, data: d.byYear.map(r => r[k]) })));
+  };
+}
+
+// ----- games table (Games Explorer + Data Explorer) -----
+const SORTS = [['rank', 'rank'], ['title', 'name'], ['platform', 'platform'], ['year', 'year'], ['genre', 'genre'], ['publisher', 'publisher'], ['na', 'NA sales'], ['eu', 'EU sales'], ['jp', 'JP sales'], ['other', 'other sales'], ['global', 'global sales']];
+const GCOLS = [['rank', 'Rank'], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'], ['na', 'NA', 1], ['eu', 'EU', 1], ['jp', 'JP', 1], ['other', 'Other', 1], ['global', 'Global', 1]];
+const PER = 25;
+const gq = () => qs({ q: TS.q, sort: TS.sort, dir: TS.dir, page: TS.page, limit: PER });
+const gHead = () => GCOLS.map(([k, h, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
+const gRows = d => d.rows.map(r => `<tr><td>${r.rank}</td><td class="strong nm">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${r.year ?? '—'}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td>
+  <td class="n">${fM(r.na)}</td><td class="n">${fM(r.eu)}</td><td class="n">${fM(r.jp)}</td><td class="n">${fM(r.other)}</td><td class="n strong">${fM(r.global)}</td></tr>`).join('') ||
+  '<tr><td colspan="11" class="muted center">No games match the current search and filters.</td></tr>';
+const gPager = d => `<span>Showing ${f(d.total ? (d.page - 1) * PER + 1 : 0, 0)}–${f(Math.min(d.page * PER, d.total), 0)} of ${f(d.total, 0)}</span><div class="pg"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>‹ Prev</button><span>Page ${d.page}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next ›</button></div>`;
+const gSection = d => `<section class="card tcard"><div class="ttools"><label class="search">${icon('search', 16)}<input id="tq" type="search" placeholder="Search game names and publishers..." value="${esc(TS.q)}"></label>
+  <select id="tsort" aria-label="Sort by">${SORTS.map(([k, l]) => `<option value="${k}"${TS.sort === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  <button class="btn" id="tdir">${TS.dir === 'asc' ? '↑ Ascending' : '↓ Descending'}</button><button class="link" data-reset>${icon('reset', 15)}Reset all filters</button></div>
+  <div class="tbl-wrap"><table class="t"><thead><tr id="thead">${gHead()}</tr></thead><tbody id="tbody">${gRows(d)}</tbody></table></div><div class="pager" id="pager">${gPager(d)}</div></section>`;
+async function reloadTable() {
+  const d = await api('games?' + gq());
+  if (!$('#tbody')) return;
+  $('#tbody').innerHTML = gRows(d); $('#pager').innerHTML = gPager(d); $('#thead').innerHTML = gHead();
+  $('#tdir').textContent = TS.dir === 'asc' ? '↑ Ascending' : '↓ Descending'; $('#tsort').value = TS.sort;
+  const m = $('#kpi-match'); if (m) m.textContent = f(d.total, 0);
+  const x = $('#export'); if (x) x.href = '/api/export.csv?' + qs({ q: TS.q, sort: TS.sort, dir: TS.dir });
+}
+
+async function gamesPage() {
+  const d = await api('games?' + gq());
+  return () => { app.innerHTML = '<div class="page">' + head('Games Explorer', 'Browse every game record with search, filters and sorting.', `<span class="pill-out">${f(d.total, 0)} games</span>`) + filterBar() + gSection(d) + '</div>'; };
+}
+async function dataPage() {
+  const [d, a] = await Promise.all([api('games?' + gq()), api('about')]);
+  return () => {
+    app.innerHTML = '<div class="page">' + head('Data Explorer', 'Record-level access to the imported dataset with multi-column filtering and CSV export.',
+      `<a class="btn primary" id="export" href="/api/export.csv?${qs({ q: TS.q, sort: TS.sort, dir: TS.dir })}">${icon('download', 16)}Export CSV</a>`) + filterBar() +
+      `<div class="kpis">${[['Records in database', f(a.records, 0), ''], ['Matching current filters', f(d.total, 0), 'id="kpi-match"'], ['Missing release year', f(a.missingYears, 0), ''], ['Missing publisher', f(a.missingPublishers, 0), '']]
+        .map(([l, v, id]) => `<div class="card plain-kpi"><small>${l}</small><b ${id}>${v}</b></div>`).join('')}</div>
+       <div class="warn">${icon('alert', 18)}<span>Missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
+  };
+}
+
+async function about() {
+  const a = await api('about');
+  const cols = [['Rank', 'Integer', 'Overall ranking of the game by global sales in the original file.'], ['Name', 'Text', 'Title of the game.'], ['Platform', 'Text', 'Platform the game was released on (e.g. Wii, PS3, X360).'], ['Year', 'Integer', 'Year of release. Blank for a small number of rows in the source file.'], ['Genre', 'Text', 'Genre of the game (e.g. Sports, Action, Role-Playing).'], ['Publisher', 'Text', 'Publisher of the game. Blank for a small number of rows in the source file.'], ['NA_Sales', 'Decimal', 'North American sales, in millions of units.'], ['EU_Sales', 'Decimal', 'European sales, in millions of units.'], ['JP_Sales', 'Decimal', 'Japanese sales, in millions of units.'], ['Other_Sales', 'Decimal', 'Sales in the rest of the world, in millions of units.'], ['Global_Sales', 'Decimal', 'Total worldwide sales, in millions of units.']];
+  return () => {
+    app.innerHTML = '<div class="page">' + head('About the Dataset', 'Everything in GameScope is computed from one public dataset — here is exactly what it contains.') +
+      `<section class="card"><div class="body"><div class="about-top"><div><h3 style="margin:0;font-size:18px">Video Game Sales</h3><p class="muted" style="margin:4px 0 0">A list of video games with sales greater than 100,000 copies, scraped from VGChartz.</p></div>
+        <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></div>
+        <div class="aboutgrid">${[['Records detected', f(a.records, 0)], ['Attributes', a.attributes], ['Missing years', f(a.missingYears, 0)], ['Missing publishers', f(a.missingPublishers, 0)]].map(([l, v]) => `<div class="tile"><small>${l}</small><b>${v}</b></div>`).join('')}</div>
+        <p class="muted" style="margin:0">File: <b style="color:var(--ink)">${esc(a.file)}</b></p></div></section>` +
+      card('Column definitions', 'All sales figures are measured in millions of units', tbl([{ h: 'Column', f: r => `<code>${r[0]}</code>` }, { h: 'Type', f: r => `<span class="muted">${r[1]}</span>` }, { h: 'Description', f: r => r[2] }], cols)) +
+      card('Data quality notes', '', `<ul><li><b>Missing is not zero.</b> A blank cell in the source file (mostly release year and publisher) is stored as an empty value. A sales value of 0.00 means the title genuinely recorded no sales in that market.</li><li>Regional totals may differ slightly from the global column because the original file rounds each figure independently.</li><li><b>Coverage.</b> The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.</li><li>Every statistic is computed on request from the stored records — totals, averages and shares are aggregated server-side, never hardcoded.</li></ul>`) + '</div>';
+  };
+}
+
+// ----- import -----
+const IMP = { tab: 'file', file: null, text: '', pw: '', msg: null, confirmDel: false, busy: false, cfg: {} };
+async function importPage() {
+  IMP.cfg = await api('import/config');
+  return drawImport;
+}
+function drawImport() {
+  const dz = IMP.tab === 'file'
+    ? `<div class="drop" id="drop"><div class="dicon">${icon('file', 26)}</div><b>${IMP.file ? esc(IMP.file.name) : 'Drop vgsales.csv here'}</b><span>${IMP.file ? f(IMP.file.size / 1024, 0) + ' KB selected' : 'Comma, semicolon or tab separated · up to 20 MB'}</span>
+       <label class="btn" for="ifile">${icon('upload', 16)}Choose file</label><input type="file" id="ifile" accept=".csv,.tsv,.txt,text/csv" hidden></div>`
+    : `<textarea id="itext" placeholder="Rank,Name,Platform,Year,Genre,Publisher,NA_Sales,EU_Sales,JP_Sales,Other_Sales,Global_Sales&#10;1,Wii Sports,Wii,2006,Sports,Nintendo,41.49,29.02,3.77,8.46,82.74"></textarea>`;
+  const ready = !IMP.busy && (IMP.tab === 'file' ? !!IMP.file : IMP.text.trim().length > 0);
+  app.innerHTML = '<div class="page">' + head('Import Dataset', 'Load the Kaggle Video Game Sales CSV. Every chart in GameScope is built from these records.', `<span class="pill-out">${f(STATUS.records, 0)} records stored</span>`) +
+    `<section class="card"><div class="tabs"><button class="tab${IMP.tab === 'file' ? ' on' : ''}" data-imp-tab="file">Upload CSV file</button><button class="tab${IMP.tab === 'paste' ? ' on' : ''}" data-imp-tab="paste">Paste CSV text</button></div>
+     <div class="tab-body">${dz}<div class="row">${IMP.cfg.passwordRequired ? `<input type="password" id="ipw" placeholder="Admin password" autocomplete="current-password" value="${esc(IMP.pw)}">` : ''}<button class="btn primary" data-imp-go ${ready ? '' : 'disabled'}>${icon('upload', 16)}${IMP.busy ? 'Importing…' : 'Import dataset'}</button></div>
+     ${IMP.msg ? `<div class="note ${IMP.msg.ok ? 'ok' : 'err'}" role="status">${IMP.msg.html || esc(IMP.msg.text)}</div>` : ''}</div></section>
+     <section class="card"><div class="body"><h3 style="margin:0 0 4px">Dataset maintenance</h3><p class="muted" style="margin:0 0 14px">Importing replaces the current dataset. You can also clear every record without importing a new file.</p>
+     <button class="btn danger${IMP.confirmDel ? ' sure' : ''}" data-imp-del>${icon('trash', 16)}${IMP.confirmDel ? 'Click again to delete everything' : 'Delete all records'}</button></div></section></div>`;
+  const t = $('#itext'); if (t) t.value = IMP.text;
+}
+async function adminPost(url, body, headers = {}) {
+  const r = await fetch('/api/' + url, { method: 'POST', headers: { 'Content-Type': 'text/plain', 'x-admin-password': IMP.pw, ...headers }, body });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+async function runImport() {
+  IMP.busy = true; IMP.msg = null; drawImport();
+  try {
+    const text = IMP.tab === 'file' ? await IMP.file.text() : IMP.text;
+    if (text.length > 20e6) throw new Error('The file is larger than 20 MB.');
+    const d = await adminPost('import', text, { 'x-filename': encodeURIComponent(IMP.tab === 'file' ? IMP.file.name : 'pasted CSV') });
+    IMP.msg = { ok: true, html: `Imported ${f(d.imported, 0)} games. Skipped ${f(d.skipped, 0)} invalid rows and ${f(d.duplicates, 0)} duplicates. <a href="/" data-link>Open the overview</a>` };
+    IMP.file = null; IMP.text = ''; OPTS = null; STATUS = await api('status'); sidebarPill();
+  } catch (e) { IMP.msg = { ok: false, text: e.message }; }
+  IMP.busy = false; drawImport();
+}
+async function runClear() {
+  IMP.confirmDel = false;
+  try { await adminPost('import/clear', ''); IMP.msg = { ok: true, text: 'All records were deleted.' }; OPTS = null; STATUS = await api('status'); sidebarPill(); }
+  catch (e) { IMP.msg = { ok: false, text: e.message }; }
+  drawImport();
+}
+
+// ---------- shell: nav, status pill, router ----------
+const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
+  ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about]];
+const IMPORT = ['/import', 'Import Dataset', 'upload', importPage];
+function sidebarPill() {
+  const ok = STATUS.records > 0;
+  $('#pill').innerHTML = `<span class="pl"><i class="dot${ok ? ' on' : ''}"></i>${ok ? 'Dataset loaded' : 'No dataset'}</span><b>${ok ? f(STATUS.records, 0) + ' games' : 'Import required'}</b>`;
+}
+function setActive(path) {
+  $('#nav').innerHTML = NAV.map(([h, l, ic]) => `<a href="${h}" data-link class="${h === path ? 'on' : ''}" title="${l}">${icon(ic)}<span>${l}</span></a>`).join('') +
+    `<hr><a href="/import" data-link class="${path === '/import' ? 'on' : ''}" title="Import Dataset">${icon('upload')}<span>Import Dataset</span></a>`;
+}
+async function render(silent) {
+  const my = ++tok;
+  const path = location.pathname.replace(/\/$/, '') || '/';
+  const route = [...NAV, IMPORT].find(x => x[0] === path) || NAV[0];
+  setActive(route[0]); document.title = `${route[1]} — GameScope`;
+  if (!silent) { charts.forEach(c => c.destroy()); charts = []; app.innerHTML = '<p class="muted">Loading…</p>'; }
+  try {
+    const [st, opts] = await Promise.all([api('status'), OPTS || api('filters')]);
+    if (my !== tok) return;
+    STATUS = st; OPTS = opts; sidebarPill();
+    if (!st.records && !['/import', '/about'].includes(route[0])) {
+      charts.forEach(c => c.destroy()); charts = [];
+      app.innerHTML = `<div class="page">${head(route[1], 'Explore global video game sales, market trends, platforms, and genres.')}<div class="card empty"><b>Analytics need the Kaggle dataset</b><span>GameScope calculates every figure from imported records — nothing here is simulated. Import the original vgsales.csv file and this page fills in immediately.</span><a class="btn primary" href="/import" data-link>${icon('upload', 16)}Import dataset</a></div></div>`;
+      return;
+    }
+    const draw = await route[3]();
+    if (my !== tok) return;
+    charts.forEach(c => c.destroy()); charts = [];
+    draw();
+  } catch (e) {
+    if (my === tok) app.innerHTML = `<div class="page"><div class="card empty"><b>Could not load data</b><span>${esc(e.message)}</span></div></div>`;
+  }
+}
+
+// ---------- events (delegated) ----------
+let timer;
 document.addEventListener('click', e => {
-  const a = e.target.closest('#side a, #app a.link');
-  if (a && a.getAttribute('href').startsWith('/')) { e.preventDefault(); history.pushState(null, '', a.getAttribute('href')); render(); window.scrollTo(0, 0); }
+  const t = e.target;
+  const link = t.closest('a[data-link]');
+  if (link) { e.preventDefault(); history.pushState(null, '', link.getAttribute('href')); render(); window.scrollTo(0, 0); return; }
+  const chip = t.closest('[data-chip]');
+  if (chip) { F[chip.dataset.chip] = chip.dataset.val; render(true); return; }
+  const cmp = t.closest('[data-cmp]');
+  if (cmp) { const v = cmp.dataset.cmp; CMP = CMP.includes(v) ? (CMP.length > 1 ? CMP.filter(x => x !== v) : CMP) : [...CMP, v].slice(-4); render(true); return; }
+  const reg = t.closest('[data-region]');
+  if (reg) { REGION = reg.dataset.region; render(true); return; }
+  if (t.closest('[data-reset]')) { Object.keys(F).forEach(k => F[k] = ''); Object.assign(TS, { q: '', sort: 'rank', dir: 'asc', page: 1 }); PS.q = ''; PS.page = 1; render(true); return; }
+  const pg = t.closest('[data-pg]');
+  if (pg) { TS.page = Math.max(1, TS.page + +pg.dataset.pg); reloadTable(); return; }
+  const ppg = t.closest('[data-ppg]');
+  if (ppg) { PS.page += +ppg.dataset.ppg; window.drawPubs && window.drawPubs(); return; }
+  const th = t.closest('th[data-sort]');
+  if (th) { const k = th.dataset.sort; TS.dir = TS.sort === k && TS.dir === 'asc' ? 'desc' : 'asc'; TS.sort = k; TS.page = 1; reloadTable(); return; }
+  if (t.closest('#tdir')) { TS.dir = TS.dir === 'asc' ? 'desc' : 'asc'; TS.page = 1; reloadTable(); return; }
+  const tab = t.closest('[data-imp-tab]');
+  if (tab) { IMP.tab = tab.dataset.impTab; IMP.msg = null; drawImport(); return; }
+  if (t.closest('[data-imp-go]')) { runImport(); return; }
+  if (t.closest('[data-imp-del]')) { if (IMP.confirmDel) runClear(); else { IMP.confirmDel = true; drawImport(); } return; }
 });
-window.onpopstate = render;
+document.addEventListener('change', e => {
+  const s = e.target.closest('[data-flt]');
+  if (s) { F[s.dataset.flt] = s.value; TS.page = 1; render(true); return; }
+  if (e.target.id === 'tsort') { TS.sort = e.target.value; TS.page = 1; reloadTable(); return; }
+  if (e.target.id === 'ifile') { IMP.file = e.target.files[0] || null; IMP.msg = null; drawImport(); }
+});
+document.addEventListener('input', e => {
+  const id = e.target.id;
+  if (id === 'tq') { clearTimeout(timer); timer = setTimeout(() => { TS.q = e.target.value; TS.page = 1; reloadTable(); }, 250); }
+  else if (id === 'pq') { PS.q = e.target.value; PS.page = 1; window.drawPubs && window.drawPubs(); }
+  else if (id === 'ipw') IMP.pw = e.target.value;
+  else if (id === 'itext') { IMP.text = e.target.value; const b = $('[data-imp-go]'); if (b) b.disabled = IMP.busy || !IMP.text.trim(); }
+});
+document.addEventListener('dragover', e => { if (e.target.closest('#drop')) { e.preventDefault(); e.target.closest('#drop').classList.add('over'); } });
+document.addEventListener('dragleave', e => { const d = e.target.closest('#drop'); if (d) d.classList.remove('over'); });
+document.addEventListener('drop', e => {
+  if (!e.target.closest('#drop')) return;
+  e.preventDefault(); IMP.file = e.dataTransfer.files[0] || null; IMP.msg = null; drawImport();
+});
+window.addEventListener('popstate', () => render());
 $('#collapse').onclick = () => document.body.classList.toggle('collapsed');
 render();
