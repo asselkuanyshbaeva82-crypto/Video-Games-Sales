@@ -241,3 +241,12 @@ body.noscroll{overflow:hidden}
 .sheet .fl{margin:0 0 8px!important}.sheet .fi input{padding:10px 0}
 .sm2{margin-top:12px}.pm{margin-left:12px;font-size:13px}.pm.ok{color:#047857}.pm.bad{color:#b91c1c}
 .btn.out{width:100%;justify-content:center;margin-top:4px;color:#b91c1c}
+/* About: purple / blue / white only */
+.abhero{background:linear-gradient(120deg,#5b3fc4,#4a5fd6 60%,#5b86e0)}
+.abk{background:#fff!important;border:1px solid var(--line);color:var(--ink)}
+.abk small{color:var(--mute);opacity:1}.abk b{color:var(--ink)}
+.abk .ico{color:#fff!important;background:#7c3aed!important}
+.abk.k-b .ico{background:#4a5fd6!important}.abk.k-o .ico{background:#8b6ee0!important}.abk.k-c .ico{background:#5b86e0!important}
+.n-o{--nc:#8b6ee0}.n-c{--nc:#5b86e0}
+.note .ico.t-o{background:#8b6ee0}.note .ico.t-c{background:#5b86e0}
+.ty-Decimal{background:#5b86e0}

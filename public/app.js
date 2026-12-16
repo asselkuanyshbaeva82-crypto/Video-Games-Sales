@@ -287,7 +287,7 @@ async function about() {
         <a class="btn" href="https://www.kaggle.com/datasets/gregorut/videogamesales" target="_blank" rel="noopener">Kaggle source ↗</a></section>
       <div class="kpis">${[['Records detected', f(a.records, 0), 'table', 'p'], ['Attributes', a.attributes, 'sliders', 'b'], ['Missing years', f(a.missingYears, 0), 'alert', 'o'], ['Missing publishers', f(a.missingPublishers, 0), 'building', 'c']]
         .map(([l, v, ic, t]) => `<div class="card kpi dx abk k-${t}"><small>${l}</small><b>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
-      card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears, '#7c3aed')}${covRow('Publisher', a.missingPublishers, '#10b981')}</div>`) +
+      card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears, '#7c3aed')}${covRow('Publisher', a.missingPublishers, '#3b5bdb')}</div>`) +
       card('Column definitions', 'All sales figures are measured in millions of units', `<div class="coldefs">${cols.map(([n, t, d]) => `<div class="cdef"><div class="cdh"><code>${reg[n] != null ? `<i class="rdot" style="background:${REGC[reg[n]]}"></i>` : ''}${n}</code><span class="ty ty-${t}">${t}</span></div><p>${d}</p></div>`).join('')}</div>`) +
       `<div class="notes">${notes.map(([ic, t, d], i) => `<div class="card note n-${nt[i]}"><i class="ico t-${nt[i]}">${icon(ic, 18)}</i><div><b>${t}</b><p>${d}</p></div></div>`).join('')}</div></div>`;
   };
