@@ -1,0 +1,17 @@
+{
+  "name": "gamescope",
+  "version": "1.0.0",
+  "description": "GameScope: video game sales analytics (Node.js + Express + SQLite)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "chart.js": "^4.4.1",
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
