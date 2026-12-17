@@ -65,8 +65,12 @@ function tbl(cols, rows) {
 }
 const FLT = [['year', 'All years', 'years'], ['genre', 'All genres', 'genres'], ['platform', 'All platforms', 'platforms'], ['publisher', 'All publishers', 'publishers']];
 function filterBar(hide = []) {
-  return `<div class="card filters"><span class="flabel">${icon('sliders', 16)}Filters</span>${FLT.filter(x => !hide.includes(x[0])).map(([k, l, o]) =>
-    `<select data-flt="${k}" aria-label="${l}"><option value="">${l}</option>${OPTS[o].map(v => `<option value="${esc(v)}"${String(F[k]) === String(v) ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`).join('')}</div>`;
+  return `<div class="card filters"><span class="flabel">${icon('sliders', 16)}Filters</span>${FLT.filter(x => !hide.includes(x[0])).map(([k, l, o]) => {
+    const cur = String(F[k] ?? '');
+    return `<div class="dd" data-dd="${k}"><button type="button" class="ddb" aria-haspopup="listbox"><span>${esc(cur || l)}</span></button>
+      <div class="ddp" hidden>${OPTS[o].length > 12 ? `<input class="dds" type="search" placeholder="Search…" aria-label="Search ${l}" autocomplete="off">` : ''}
+      <div class="ddl" role="listbox"><div class="ddo${cur ? '' : ' on'}" data-v="">${l}</div>${OPTS[o].map(v => `<div class="ddo${String(v) === cur ? ' on' : ''}" data-v="${esc(v)}">${esc(v)}</div>`).join('')}</div></div></div>`;
+  }).join('')}</div>`;
 }
 const chipRow = (label, items, isOn, attr) => `<div class="${label ? 'card chips' : 'chips plain'}">${label ? `<span class="cl">${label}</span>` : ''}<div class="chiprow">${items.map(([v, l]) =>
   `<button class="chip${isOn(v) ? ' on' : ''}" ${attr}="${esc(v)}">${esc(l)}</button>`).join('')}</div></div>`;
@@ -265,7 +269,7 @@ async function dataPage() {
       (rows.length ? `<div class="two dxc"><section class="card"><header><h3>Genre mix</h3><p>Share of sales in the current selection</p></header><div class="body">${chartBox('d1', 230)}</div></section>
         <section class="card"><header><h3>Regional split</h3><p>Where the selected games sold</p></header><div class="body regs">${[['North America', 'na'], ['Europe', 'eu'], ['Japan', 'jp'], ['Other', 'other']].map(([l, k], i) =>
           `<div class="rg"><span><i style="background:${REGC[i]}"></i>${l}</span><div class="rgbar"><i style="width:${sum(k) / tot * 100}%;background:${REGC[i]}"></i></div><b>${fM(sum(k))}</b><small>${pct(sum(k) / tot * 100)}</small></div>`).join('')}</div></section></div>` : '') +
-      `<div class="warn">${icon('alert', 18)}<span>Missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
+      `<div class="warn">${icon('alert', 18)}<span>Note: missing values are empty cells in the source file — they are stored as blank, never as zero. A <b>0.00</b> sales figure means the game genuinely recorded no sales in that region.</span></div>` + gSection(d) + '</div>';
     if (rows.length) donut('d1', rows.map(r => r.name), rows.map(r => r.sales));
   };
 }
@@ -432,8 +436,6 @@ document.addEventListener('click', async e => {
   if (t.closest('#tdir')) { TS.dir = TS.dir === 'asc' ? 'desc' : 'asc'; TS.page = 1; reloadTable(); return; }
 });
 document.addEventListener('change', e => {
-  const s = e.target.closest('[data-flt]');
-  if (s) { F[s.dataset.flt] = s.value; TS.page = 1; render(true); return; }
   if (e.target.id === 'tsort') { TS.sort = e.target.value; TS.page = 1; reloadTable(); return; }
 });
 document.addEventListener('input', e => {
@@ -441,6 +443,25 @@ document.addEventListener('input', e => {
   if (id === 'tq') { clearTimeout(timer); timer = setTimeout(() => { TS.q = e.target.value; TS.page = 1; reloadTable(); }, 250); }
   else if (id === 'pq') { PS.q = e.target.value; PS.page = 1; window.drawPubs && window.drawPubs(); }
 });
+// custom filter dropdowns: only the list scrolls, never the page
+const closeDD = () => document.querySelectorAll('.dd.open').forEach(d => { d.classList.remove('open'); d.querySelector('.ddp').hidden = true; });
+document.addEventListener('click', e => {
+  const dd = e.target.closest('.dd');
+  if (!dd) { closeDD(); return; }
+  const opt = e.target.closest('.ddo');
+  if (opt) { F[dd.dataset.dd] = opt.dataset.v; TS.page = 1; closeDD(); render(true); return; }
+  if (e.target.closest('.ddb')) {
+    const was = dd.classList.contains('open'); closeDD();
+    if (!was) { dd.classList.add('open'); dd.querySelector('.ddp').hidden = false; const i = dd.querySelector('.dds'); if (i) i.focus({ preventScroll: true });
+      const on = dd.querySelector('.ddo.on'); if (on) dd.querySelector('.ddl').scrollTop = Math.max(0, on.offsetTop - 80); }
+  }
+});
+document.addEventListener('input', e => {
+  if (!e.target.classList.contains('dds')) return;
+  const q = e.target.value.trim().toLowerCase();
+  e.target.closest('.ddp').querySelectorAll('.ddo').forEach(o => { o.hidden = !!q && !o.textContent.toLowerCase().includes(q) && o.dataset.v !== ''; });
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDD(); });
 window.addEventListener('popstate', () => render());
 $('#collapse').onclick = () => document.body.classList.toggle('collapsed');
 render();

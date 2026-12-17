@@ -8,6 +8,7 @@ db.pragma('foreign_keys = ON');
 db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
 
 const app = express();
+app.use(require('compression')());
 app.set('trust proxy', 1);
 const YEAR_OK = "release_year BETWEEN 1980 AND 2016";
 const LIFE_OK = "release_year <= 2016 AND NOT (platform = 'DS' AND release_year < 2004)";
@@ -153,6 +154,18 @@ app.get('/api/auth/google/callback', ah(async (req, res) => {
 
 app.use('/api/auth', (err, _req, res, _next) => { console.error(err.message); res.status(500).json({ error: 'Server error. Please try again.' }); });
 
+// ---------- read API (data never changes at runtime, so responses are cached) ----------
+const cache = new Map();
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET' || req.path.startsWith('/auth') || req.path === '/export.csv') return next();
+  const key = req.originalUrl, hit = cache.get(key);
+  res.set('Cache-Control', 'public, max-age=300');
+  if (hit) return res.type('json').send(hit);
+  const send = res.json.bind(res);
+  res.json = body => { const t = JSON.stringify(body); if (res.statusCode === 200 && cache.size < 800) cache.set(key, t); return res.type('json').send(t); };
+  next();
+});
+
 // ---------- read API ----------
 app.get('/api/status', (_req, res) => res.json({ records: one('SELECT COUNT(*) n FROM game_releases').n }));
 
@@ -282,9 +295,15 @@ app.get('/api/about', (_req, res) => {
 });
 
 // ---------- static frontend ----------
-app.get('/vendor/chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'chart.js', 'dist', 'chart.umd.js')));
-app.use(express.static(path.join(__dirname, 'public')));
+app.get('/vendor/chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '2m' }));
 app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`GameScope: http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`GameScope: http://localhost:${PORT}`);
+  // warm the cache with the default (unfiltered) views so the first visitor is fast
+  for (const p of ['status', 'filters', 'summary', 'genres', 'platforms', 'publishers', 'regions', 'games?page=1']) fetch(`http://127.0.0.1:${PORT}/api/${p}`).catch(() => {});
+  // keep the free Render instance awake (it sleeps after ~15 min without traffic)
+  if (process.env.RENDER_EXTERNAL_URL) setInterval(() => fetch(process.env.RENDER_EXTERNAL_URL + '/api/status').catch(() => {}), 10 * 60 * 1000);
+});
