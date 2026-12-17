@@ -250,3 +250,4 @@ body.noscroll{overflow:hidden}
 .n-o{--nc:#8b6ee0}.n-c{--nc:#5b86e0}
 .note .ico.t-o{background:#8b6ee0}.note .ico.t-c{background:#5b86e0}
 .ty-Decimal{background:#5b86e0}
+.cap{margin:10px 2px 0;font-size:12px;color:var(--mute)}

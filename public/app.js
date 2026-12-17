@@ -53,6 +53,7 @@ const qs = (extra = {}) => new URLSearchParams(Object.entries({ ...F, ...extra }
 
 // ---------- ui building blocks ----------
 const head = (t, s, right = '') => `<div class="head"><div><h1>${t}</h1><p class="sub">${s}</p></div>${right}</div>`;
+const YNOTE = '<p class="cap">Data until 2016. Two DS records with impossible years (1985, 2020) in the source data are excluded.</p>';
 const card = (t, s, body) => `<section class="card"><header><h3>${t}</h3>${s ? `<p>${s}</p>` : ''}</header><div class="body">${body}</div></section>`;
 const kpi = (l, v, d, ic, tint) => `<div class="card kpi"><small>${l}</small><b>${v}</b><span>${d}</span><i class="ico t-${tint}">${icon(ic, 20)}</i></div>`;
 const chartBox = (id, h = 300) => `<div class="chart" style="height:${h}px"><canvas id="${id}"></canvas></div>`;
@@ -106,7 +107,7 @@ async function overview() {
     app.innerHTML = '<div class="page">' + head('Video Game Sales Overview', 'Explore global video game sales, market trends, platforms, and genres.', importBtn) + filterBar() + (!d.games ? emptyCard() :
       `<div class="kpis">${kpi('Total Games', f(d.games, 0), 'Records in dataset', 'game', 'p')}${kpi('Total Global Sales', fM(d.sales), 'Millions of units', 'dollar', 'b')}${kpi('Publishers', f(d.publishers, 0), 'Distinct publishers', 'building', 'c')}${kpi('Platforms', f(d.platforms, 0), 'Distinct platforms', 'monitor', 'o')}</div>` +
       card('Global Sales by Genre', 'Total global sales per genre, sorted descending', chartBox('c1')) +
-      `<div class="two">${card('Global sales by release year', 'Total sales of games released each year', chartBox('c2'))}${card('Top 10 platforms', 'Platforms ranked by global sales', chartBox('c3'))}</div>` +
+      `<div class="two">${card('Global sales by release year', 'Total sales of games released each year', chartBox('c2') + YNOTE)}${card('Top 10 platforms', 'Platforms ranked by global sales', chartBox('c3'))}</div>` +
       card('Top 10 games of all time', 'Best-selling titles in the current selection', tbl([{ h: 'Game', k: 'title' }, { h: 'Platform', k: 'platform' }, { h: 'Genre', k: 'genre' }, { h: 'Publisher', k: 'publisher' }, { h: 'Global sales', n: 1, f: r => `<b>${fM(r.global_sales)}</b>` }], d.topGames))) + '</div>';
     if (!d.games) return;
     barChart('c1', d.byGenre.map(r => r.name), [{ data: d.byGenre.map(r => r.sales) }]);
@@ -127,7 +128,7 @@ async function genres() {
       chipRow('', [['', 'All genres'], ...OPTS.genres.map(g => [g, g])], v => v === F.genre, 'data-chip="genre" data-val') + (!rows.length ? emptyCard() :
       `<div class="two">${card('Genre sales', 'Total global sales per genre', chartBox('c1'))}${card('Genre distribution', 'Share of games per genre', chartBox('c2'))}</div>
        <div class="two">${card('Average sales comparison', 'Average global sales per game, in millions', chartBox('c3'))}${card('Regional performance', 'Regional sales stacked per genre', chartBox('c4'))}</div>` +
-      card('Genre trends over time', 'Global sales by release year for the five biggest genres', chartBox('c5')) +
+      card('Genre trends over time', 'Global sales by release year for the five biggest genres', chartBox('c5') + YNOTE) +
       card('Genre breakdown', 'All genres in the current selection', tbl(aggCols({ h: 'Genre', k: 'name' }), rows))) + '</div>';
     if (!rows.length) return;
     barChart('c1', rows.map(r => r.name), [{ data: rows.map(r => r.sales) }]);
@@ -147,8 +148,8 @@ async function platforms() {
       (!rows.length ? emptyCard() :
       chipRow('Compare platforms (up to 4)', rows.slice(0, 12).map(r => [r.name, r.name]), v => CMP.includes(v), 'data-cmp') +
       `<div class="two">${card('Top 10 platforms by global sales', 'Total sales across the whole catalogue', chartBox('c1'))}${card('Platform sales distribution', 'Share of global sales, top 8 platforms', chartBox('c2'))}</div>
-       <div class="two">${card('Platform popularity over time', 'Global sales by release year for the selected platforms', chartBox('c3'))}${card('Regional strength', 'Regional sales for the selected platforms', chartBox('c4'))}</div>` +
-      card('Platform comparison', 'Selected platforms side by side', tbl([{ h: 'Platform', k: 'name' }, { h: 'Maker', k: 'manufacturer' }, { h: 'Active', f: r => `${r.first ?? '—'}–${r.last ?? '—'}` }, ...aggCols({}).slice(1)], sel))) + '</div>';
+       <div class="two">${card('Platform popularity over time', 'Global sales by release year for the selected platforms', chartBox('c3') + YNOTE)}${card('Regional strength', 'Regional sales for the selected platforms', chartBox('c4'))}</div>` +
+      card('Platform comparison', 'Selected platforms side by side', tbl([{ h: 'Platform', k: 'name' }, { h: 'Maker', k: 'manufacturer' }, { h: 'Active', f: r => `${r.first ?? '—'}–${r.last ?? '—'}` }, ...aggCols({}).slice(1)], sel) + YNOTE)) + '</div>';
     if (!rows.length) return;
     const t = rows.slice(0, 10), t8 = rows.slice(0, 8);
     barChart('c1', t.map(r => r.name), [{ data: t.map(r => r.sales), backgroundColor: t.map((_, i) => COLORS[i % COLORS.length]) }], { horizontal: true });
@@ -201,7 +202,7 @@ async function regions() {
       (none ? `<div class="two">${card('Regional comparison', 'Total sales by region', '<div class="empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span></div>')}${card('Regional market share', 'Share of global sales by region', '<div class="empty"><b>No records match the current filters</b><span>Adjust or reset the filters to see data</span></div>')}</div>` :
       `<div class="two">${card('Regional comparison', 'Total sales by region', chartBox('c1'))}${card('Regional market share', 'Share of global sales by region', chartBox('c2'))}</div>
        <div class="two">${card(`Top genres in ${name}`, 'Sales by genre in the selected region', chartBox('c3'))}${card(`Top platforms in ${name}`, 'Sales by platform in the selected region', chartBox('c4'))}</div>` +
-       card('Sales by region over time', 'Sales by release year', chartBox('c5'))) + '</div>';
+       card('Sales by region over time', 'Sales by release year', chartBox('c5') + YNOTE)) + '</div>';
     if (none) return;
     barChart('c1', REGIONS.map(r => r[1]), [{ data: REGIONS.map(r => d.totals[r[0]]), backgroundColor: REGIONS.map((r, i) => r[0] === REGION ? COLORS[0] : '#c9bdf0') }]);
     donut('c2', REGIONS.map(r => r[1]), REGIONS.map(r => d.totals[r[0]]));
