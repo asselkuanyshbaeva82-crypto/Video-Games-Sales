@@ -259,7 +259,7 @@ app.get('/api/regions', (req, res) => {
 
 const SORT = { rank: 'sales_rank', title: 'title', platform: 'platform', year: 'release_year', genre: 'genre', publisher: 'publisher',
   na: 'na_sales', eu: 'eu_sales', jp: 'jp_sales', other: 'other_sales', global: 'global_sales' };
-const GCOLS = `sales_rank rank, title, platform, release_year year, genre, publisher,
+const GCOLS = `release_id id, sales_rank rank, title, platform, release_year year, genre, publisher,
   na_sales na, eu_sales eu, jp_sales jp, other_sales other, global_sales global`;
 function gamesQuery(q) {
   const { where, params } = W(q);

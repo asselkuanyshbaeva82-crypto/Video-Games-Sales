@@ -222,7 +222,8 @@ const SORTS = [['rank', 'rank'], ['title', 'name'], ['platform', 'platform'], ['
 const GCOLS = [['rank', 'Rank'], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'], ['na', 'NA', 1], ['eu', 'EU', 1], ['jp', 'JP', 1], ['other', 'Other', 1], ['global', 'Global', 1]];
 const PER = 25;
 const gq = () => qs({ q: TS.q, sort: TS.sort, dir: TS.dir, page: TS.page, limit: PER });
-const gHead = () => RICH ? richHead() : GCOLS.map(([k, h, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
+const isAdm = () => !!USER && USER.role === 'admin';
+const gHead = () => RICH ? richHead() : GCOLS.map(([k, h, n]) => `<th data-sort="${k}" class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('') + (isAdm() ? '<th class="n">Actions</th>' : '');
 let RICH = false;
 const REGC = ['#7c3aed', '#3b5bdb', '#4a9fe0', '#e8a33d'];
 const gcol = g => COLORS[Math.max(0, (OPTS ? OPTS.genres : []).indexOf(g)) % COLORS.length];
@@ -235,9 +236,9 @@ const richRows = d => { const mx = Math.max(...d.rows.map(r => r.global || 0), 0
   '<tr><td colspan="8" class="muted center">No games match the current search and filters.</td></tr>'; };
 const richHead = () => [['rank', 'Rank'], ['title', 'Name'], ['platform', 'Platform'], ['year', 'Year'], ['genre', 'Genre'], ['publisher', 'Publisher'], [null, 'Regional mix'], ['global', 'Global', 1]]
   .map(([k, h, n]) => `<th ${k ? `data-sort="${k}"` : ''} class="${n ? 'n' : ''}">${h}${TS.sort === k ? (TS.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('');
-const gRows0 = d => d.rows.map(r => `<tr><td>${r.rank}</td><td class="strong nm">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${r.year ?? '—'}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td>
-  <td class="n">${fM(r.na)}</td><td class="n">${fM(r.eu)}</td><td class="n">${fM(r.jp)}</td><td class="n">${fM(r.other)}</td><td class="n strong">${fM(r.global)}</td></tr>`).join('') ||
-  '<tr><td colspan="11" class="muted center">No games match the current search and filters.</td></tr>';
+const gRows0 = d => { if (isAdm()) AD.rows = d.rows; return d.rows.map(r => `<tr><td>${r.rank}</td><td class="strong nm">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${r.year ?? '—'}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td>
+  <td class="n">${fM(r.na)}</td><td class="n">${fM(r.eu)}</td><td class="n">${fM(r.jp)}</td><td class="n">${fM(r.other)}</td><td class="n strong">${fM(r.global)}</td>${isAdm() ? `<td class="n act"><button class="btn sm" data-aedit="${r.id}">Edit</button> <button class="btn sm danger" data-adel="${r.id}">${icon('trash', 14)}Delete</button></td>` : ''}</tr>`).join('') ||
+  `<tr><td colspan="${isAdm() ? 12 : 11}" class="muted center">No games match the current search and filters.</td></tr>`; };
 const gRows = d => RICH ? richRows(d) : gRows0(d);
 const gPager = d => `<span>Showing ${f(d.total ? (d.page - 1) * PER + 1 : 0, 0)}–${f(Math.min(d.page * PER, d.total), 0)} of ${f(d.total, 0)}</span><div class="pg"><button class="btn sm" data-pg="-1" ${d.page <= 1 ? 'disabled' : ''}>‹ Prev</button><span>Page ${d.page}</span><button class="btn sm" data-pg="1" ${d.page >= d.pages ? 'disabled' : ''}>Next ›</button></div>`;
 const gSection = d => `<section class="card tcard"><div class="ttools"><label class="search">${icon('search', 16)}<input id="tq" type="search" placeholder="Search game names and publishers..." value="${esc(TS.q)}"></label>
@@ -256,7 +257,7 @@ async function reloadTable() {
 async function gamesPage() {
   RICH = false;
   const d = await api('games?' + gq());
-  return () => { app.innerHTML = '<div class="page">' + head('Games Explorer', 'Browse every game record with search, filters and sorting.', `<span class="pill-out">${f(d.total, 0)} games</span>`) + filterBar() + gSection(d) + '</div>'; };
+  return () => { app.innerHTML = '<div class="page">' + head('Games Explorer', 'Browse every game record with search, filters and sorting.', `<span class="pill-out">${f(d.total, 0)} games</span>` + (isAdm() ? `<button class="btn primary" data-aedit="new">${icon('userplus', 16)}Add game</button>` : '')) + filterBar() + gSection(d) + '</div>'; };
 }
 async function dataPage() {
   RICH = true;
