@@ -157,9 +157,9 @@ app.use('/api/auth', (err, _req, res, _next) => { console.error(err.message); re
 // ---------- read API (data never changes at runtime, so responses are cached) ----------
 const cache = new Map();
 app.use('/api', (req, res, next) => {
-  if (req.method !== 'GET' || req.path.startsWith('/auth') || req.path === '/export.csv') return next();
+  if (req.method !== 'GET' || req.path.startsWith('/auth') || req.path.startsWith('/admin') || req.path === '/export.csv') return next();
   const key = req.originalUrl, hit = cache.get(key);
-  res.set('Cache-Control', 'public, max-age=300');
+  res.set('Cache-Control', 'no-cache');
   if (hit) return res.type('json').send(hit);
   const send = res.json.bind(res);
   res.json = body => { const t = JSON.stringify(body); if (res.statusCode === 200 && cache.size < 800) cache.set(key, t); return res.type('json').send(t); };
@@ -232,7 +232,9 @@ app.get('/api/publishers', (req, res) => {
     SELECT f.publisher name, COUNT(*) games, ROUND(SUM(f.global_sales),2) sales, ROUND(AVG(f.global_sales),3) avg, MAX(r.title) top
     FROM f JOIN r ON r.publisher = f.publisher AND r.rn = 1
     GROUP BY f.publisher ORDER BY sales DESC`, ...params);
-  res.json({ rows });
+  const nw = W(q, ['publisher IS NULL']);
+  const unknown = one(`SELECT COUNT(*) games, ROUND(COALESCE(SUM(global_sales),0),2) sales FROM ${V} ${nw.where}`, ...nw.params);
+  res.json({ rows, unknown });
 });
 
 const RCOL = { NA: 'na_sales', EU: 'eu_sales', JP: 'jp_sales', Other: 'other_sales' };
@@ -288,11 +290,81 @@ app.get('/api/about', (_req, res) => {
   const records = one('SELECT COUNT(*) n FROM game_releases').n;
   res.json({
     records, attributes: 11,
+    tables: ['manufacturers', 'platforms', 'genres', 'publishers', 'games', 'game_releases', 'regions', 'regional_sales'].map(t => [t, one(`SELECT COUNT(*) n FROM ${t}`).n]),
     missingYears: one('SELECT COUNT(*) n FROM game_releases WHERE release_year IS NULL').n,
     missingPublishers: one('SELECT COUNT(*) n FROM game_releases WHERE publisher_id IS NULL').n,
     file: getMeta('file') || (records ? 'vgsales.db (bundled database)' : 'not imported yet'),
   });
 });
+
+// ---------- admin: add / edit / delete game records (administrators only) ----------
+app.use('/api/admin', ah(async (req, res, next) => {
+  const u = await sessionUser(req);
+  if (!u) return res.status(401).json({ error: 'Please sign in.' });
+  if (u.role !== 'admin') return res.status(403).json({ error: 'Administrators only.' });
+  next();
+}));
+const REGIONS = [['NA', 'na'], ['EU', 'eu'], ['JP', 'jp'], ['Other', 'other']];
+function cleanRelease(b) {
+  const title = String(b.title || '').trim().slice(0, 200);
+  if (!title) throw Object.assign(new Error('Title is required.'), { code: 400 });
+  const genre = one('SELECT genre_id FROM genres WHERE name = ?', String(b.genre || ''));
+  if (!genre) throw Object.assign(new Error('Choose a genre.'), { code: 400 });
+  const platform = one('SELECT platform_id FROM platforms WHERE code = ?', String(b.platform || ''));
+  if (!platform) throw Object.assign(new Error('Choose a platform.'), { code: 400 });
+  const publisher = String(b.publisher || '').trim().slice(0, 100) || null;
+  let year = null;
+  if (b.year !== '' && b.year != null) { year = Math.trunc(+b.year); if (!(year >= 1970 && year <= 2030)) throw Object.assign(new Error('Year must be between 1970 and 2030 (or empty).'), { code: 400 }); }
+  const sales = {};
+  for (const [, k] of REGIONS) {
+    const v = b[k] === '' || b[k] == null ? 0 : +b[k];
+    if (!Number.isFinite(v) || v < 0 || v > 1000) throw Object.assign(new Error('Sales must be numbers from 0 to 1000 (millions).'), { code: 400 });
+    sales[k] = Math.round(v * 100) / 100;
+  }
+  return { title, genre_id: genre.genre_id, platform_id: platform.platform_id, publisher, year, sales };
+}
+const saveRelease = db.transaction((c, id) => {
+  const game = one('SELECT game_id FROM games WHERE title = ? AND genre_id = ?', c.title, c.genre_id)
+    || { game_id: db.prepare('INSERT INTO games (title, genre_id) VALUES (?,?)').run(c.title, c.genre_id).lastInsertRowid };
+  let pub = null;
+  if (c.publisher) pub = (one('SELECT publisher_id FROM publishers WHERE name = ?', c.publisher) || { publisher_id: db.prepare('INSERT INTO publishers (name) VALUES (?)').run(c.publisher).lastInsertRowid }).publisher_id;
+  if (id == null) {
+    id = db.prepare('INSERT INTO game_releases (game_id, platform_id, publisher_id, release_year, sales_rank) VALUES (?,?,?,?,?)')
+      .run(game.game_id, c.platform_id, pub, c.year, one('SELECT COALESCE(MAX(sales_rank),0)+1 n FROM game_releases').n).lastInsertRowid;
+  } else {
+    if (!one('SELECT 1 x FROM game_releases WHERE release_id = ?', id)) throw Object.assign(new Error('Record not found.'), { code: 404 });
+    db.prepare('UPDATE game_releases SET game_id=?, platform_id=?, publisher_id=?, release_year=? WHERE release_id=?').run(game.game_id, c.platform_id, pub, c.year, id);
+  }
+  for (const [code, k] of REGIONS)
+    db.prepare('INSERT OR REPLACE INTO regional_sales (release_id, region_id, sales_millions) VALUES (?, (SELECT region_id FROM regions WHERE code = ?), ?)').run(id, code, c.sales[k]);
+  db.prepare('DELETE FROM games WHERE game_id NOT IN (SELECT game_id FROM game_releases)').run();
+  db.prepare('DELETE FROM publishers WHERE publisher_id NOT IN (SELECT publisher_id FROM game_releases WHERE publisher_id IS NOT NULL)').run();
+  return id;
+});
+const adminSend = (res, fn) => {
+  try { const out = fn(); cache.clear(); res.json(out); }
+  catch (e) {
+    if (e.code === 400 || e.code === 404) return res.status(e.code).json({ error: e.message });
+    if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({ error: 'This game already exists for that platform and year.' });
+    console.error(e.message); res.status(500).json({ error: 'Server error.' });
+  }
+};
+app.get('/api/admin/releases', (req, res) => {
+  const page = Math.max(1, num(req.query.page, 1)), per = 15, q = String(req.query.q || '').trim();
+  const where = q ? 'WHERE title LIKE ? OR publisher LIKE ?' : '', p = q ? [`%${q}%`, `%${q}%`] : [];
+  res.json({ total: one(`SELECT COUNT(*) n FROM ${V} ${where}`, ...p).n, page, per,
+    rows: all(`SELECT release_id id, sales_rank, title, genre, platform, publisher, release_year year, na_sales na, eu_sales eu, jp_sales jp, other_sales other, global_sales FROM ${V} ${where} ORDER BY release_id DESC LIMIT ? OFFSET ?`, ...p, per, (page - 1) * per) });
+});
+app.post('/api/admin/releases', json, (req, res) => adminSend(res, () => ({ id: saveRelease(cleanRelease(req.body)) })));
+app.put('/api/admin/releases/:id', json, (req, res) => adminSend(res, () => ({ id: saveRelease(cleanRelease(req.body), +req.params.id) })));
+app.delete('/api/admin/releases/:id', (req, res) => adminSend(res, () => db.transaction(id => {
+  if (!one('SELECT 1 x FROM game_releases WHERE release_id = ?', id)) throw Object.assign(new Error('Record not found.'), { code: 404 });
+  db.prepare('DELETE FROM regional_sales WHERE release_id = ?').run(id);
+  db.prepare('DELETE FROM game_releases WHERE release_id = ?').run(id);
+  db.prepare('DELETE FROM games WHERE game_id NOT IN (SELECT game_id FROM game_releases)').run();
+  db.prepare('DELETE FROM publishers WHERE publisher_id NOT IN (SELECT publisher_id FROM game_releases WHERE publisher_id IS NOT NULL)').run();
+  return { ok: true };
+})(+req.params.id)));
 
 // ---------- static frontend ----------
 app.get('/vendor/chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));

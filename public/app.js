@@ -173,7 +173,8 @@ async function publishers() {
        <section class="card tcard"><header><h3>Publisher list</h3><p id="plist-sub"></p></header>
        <div class="ttools"><label class="search">${icon('search', 16)}<input id="pq" type="search" placeholder="Search publishers..." value="${esc(PS.q)}"></label></div>
        <div class="tbl-wrap"><table class="t"><thead><tr><th>Publisher</th><th class="n">Games</th><th class="n">Global sales</th><th class="n">Avg per game</th><th>Share</th><th>Most successful game</th></tr></thead><tbody id="pbody"></tbody></table></div>
-       <div class="pager" id="ppager"></div></section>`) + '</div>';
+       <div class="pager" id="ppager"></div></section>
+       <p class="cap">${f(d.unknown.games, 0)} release${d.unknown.games === 1 ? '' : 's'} without a known publisher (${fM(d.unknown.sales)}) ${d.unknown.games === 1 ? 'is' : 'are'} not counted here, so totals on this page can be lower than on other pages.</p>`) + '</div>';
     if (!rows.length) return;
     const t = rows.slice(0, 10), t8 = rows.slice(0, 8);
     barChart('c1', t.map(r => r.name), [{ data: t.map(r => r.sales) }], { horizontal: true });
@@ -274,6 +275,23 @@ async function dataPage() {
   };
 }
 
+const SCHEMA = [
+  ['manufacturers', 'p', ['manufacturer_id PK', 'name']],
+  ['platforms', 'b', ['platform_id PK', 'code', 'manufacturer_id FK → manufacturers']],
+  ['genres', 'p', ['genre_id PK', 'name']],
+  ['publishers', 'b', ['publisher_id PK', 'name']],
+  ['games', 'p', ['game_id PK', 'title', 'genre_id FK → genres']],
+  ['game_releases', 'c', ['release_id PK', 'game_id FK → games', 'platform_id FK → platforms', 'publisher_id FK → publishers', 'release_year', 'sales_rank']],
+  ['regions', 'b', ['region_id PK', 'code', 'name']],
+  ['regional_sales', 'o', ['release_id PK, FK → game_releases', 'region_id PK, FK → regions', 'sales_millions']],
+];
+const schemaBlock = tables => {
+  const n = Object.fromEntries(tables || []);
+  return `<div class="schema">${SCHEMA.map(([t, c, cols]) => `<div class="stbl s-${c}"><div class="sth"><b>${t}</b><span>${n[t] != null ? f(n[t], 0) + ' rows' : ''}</span></div>
+    ${cols.map(x => { const [name, ...rest] = x.split(' '); return `<div class="scol"><code>${name}</code>${rest.length ? `<em>${esc(rest.join(' '))}</em>` : ''}</div>`; }).join('')}</div>`).join('')}</div>
+    <p class="cap schemacap">The original 11-column CSV is normalised into these 8 tables (the raw file is kept as <code>raw_data</code>). Every statistic joins them through the view <code>v_release_sales</code>.
+    Relationships: games → genres · game_releases → games, platforms, publishers · regional_sales → game_releases, regions (one row per release and region).</p>`;
+};
 async function about() {
   const a = await api('about');
   const cols = [['Rank', 'Integer', 'Overall ranking of the game by global sales in the original file.'], ['Name', 'Text', 'Title of the game.'], ['Platform', 'Text', 'Platform the game was released on (e.g. Wii, PS3, X360).'], ['Year', 'Integer', 'Year of release. Blank for a small number of rows in the source file.'], ['Genre', 'Text', 'Genre of the game (e.g. Sports, Action, Role-Playing).'], ['Publisher', 'Text', 'Publisher of the game. Blank for a small number of rows in the source file.'], ['NA_Sales', 'Decimal', 'North American sales, in millions of units.'], ['EU_Sales', 'Decimal', 'European sales, in millions of units.'], ['JP_Sales', 'Decimal', 'Japanese sales, in millions of units.'], ['Other_Sales', 'Decimal', 'Sales in the rest of the world, in millions of units.'], ['Global_Sales', 'Decimal', 'Total worldwide sales, in millions of units.']];
@@ -294,7 +312,8 @@ async function about() {
       <div class="kpis">${[['Records detected', f(a.records, 0), 'table', 'p'], ['Attributes', a.attributes, 'sliders', 'b'], ['Missing years', f(a.missingYears, 0), 'alert', 'o'], ['Missing publishers', f(a.missingPublishers, 0), 'building', 'c']]
         .map(([l, v, ic, t]) => `<div class="card kpi dx abk k-${t}"><small>${l}</small><b>${v}</b><i class="ico t-${t}">${icon(ic, 20)}</i></div>`).join('')}</div>` +
       card('Data completeness', 'Share of records that have a value', `<div class="covs">${covRow('Release year', a.missingYears, '#7c3aed')}${covRow('Publisher', a.missingPublishers, '#3b5bdb')}</div>`) +
-      card('Column definitions', 'All sales figures are measured in millions of units', `<div class="coldefs">${cols.map(([n, t, d]) => `<div class="cdef"><div class="cdh"><code>${reg[n] != null ? `<i class="rdot" style="background:${REGC[reg[n]]}"></i>` : ''}${n}</code><span class="ty ty-${t}">${t}</span></div><p>${d}</p></div>`).join('')}</div>`) +
+      card('Database schema', '8 normalised tables behind every figure on this site', schemaBlock(a.tables)) +
+      card('Column definitions', 'Source file columns — all sales figures are in millions of units', `<div class="coldefs">${cols.map(([n, t, d]) => `<div class="cdef"><div class="cdh"><code>${reg[n] != null ? `<i class="rdot" style="background:${REGC[reg[n]]}"></i>` : ''}${n}</code><span class="ty ty-${t}">${t}</span></div><p>${d}</p></div>`).join('')}</div>`) +
       `<div class="notes">${notes.map(([ic, t, d], i) => `<div class="card note n-${nt[i]}"><i class="ico t-${nt[i]}">${icon(ic, 18)}</i><div><b>${t}</b><p>${d}</p></div></div>`).join('')}</div></div>`;
   };
 }
@@ -367,8 +386,85 @@ async function profileSubmit(form) {
 async function doLogout() { await fetch('/api/auth/logout', { method: 'POST' }); USER = null; showProfile(false); sidebarAcct(); render(true); }
 
 // ---------- shell: nav, status pill, router ----------
+// ---------- admin ----------
+const AD = { q: '', page: 1, rows: [], msg: null };
+async function adminPage() {
+  if (!USER || USER.role !== 'admin') return () => {
+    app.innerHTML = '<div class="page">' + head('Admin', 'Add, edit and delete game records.') +
+      `<div class="card empty"><b>Administrators only</b><span>${USER ? 'Your account is a regular member account.' : 'Sign in with the administrator account to manage records.'}</span>
+      ${USER ? '' : `<a class="btn primary" href="/login" data-link>${icon('login', 16)}Sign in</a>`}</div></div>`;
+  };
+  const d = await api('admin/releases?' + new URLSearchParams({ q: AD.q, page: AD.page }));
+  AD.rows = d.rows;
+  return () => {
+    const pages = Math.max(1, Math.ceil(d.total / d.per));
+    app.innerHTML = '<div class="page">' + head('Admin', 'Add, edit and delete game records. Every chart and total updates immediately.',
+      `<button class="btn primary" data-aedit="new">${icon('userplus', 16)}Add game</button>`) +
+      `<div class="warn">${icon('info', 18)}<span>Records are stored in the server database. On free hosting the database is restored to the original when the server redeploys or restarts.</span></div>
+      ${AD.msg ? `<div class="warn ${AD.msg.ok ? 'okm' : 'badm'}">${icon(AD.msg.ok ? 'info' : 'alert', 18)}<span>${esc(AD.msg.text)}</span></div>` : ''}
+      <section class="card tcard"><div class="ttools"><label class="search">${icon('search', 16)}<input id="aq" type="search" placeholder="Search title or publisher..." value="${esc(AD.q)}"></label>
+      <span class="muted">${f(d.total, 0)} records</span></div>
+      <div class="tbl-wrap"><table class="t"><thead><tr><th class="n">Rank</th><th>Title</th><th>Platform</th><th>Genre</th><th>Publisher</th><th class="n">Year</th><th class="n">Global</th><th></th></tr></thead><tbody>
+      ${d.rows.map(r => `<tr><td class="n">${r.sales_rank}</td><td class="strong">${esc(r.title)}</td><td>${esc(r.platform)}</td><td>${esc(r.genre)}</td><td>${esc(r.publisher)}</td><td class="n">${r.year ?? '—'}</td><td class="n">${fM(r.global_sales)}</td>
+        <td class="n act"><button class="btn sm" data-aedit="${r.id}">Edit</button> <button class="btn sm danger" data-adel="${r.id}">${icon('trash', 14)}Delete</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted center">No records match.</td></tr>'}
+      </tbody></table></div>
+      <div class="pager"><span>Page ${AD.page} of ${pages}</span><span class="pg"><button class="btn sm" data-apg="-1" ${AD.page <= 1 ? 'disabled' : ''}>Previous</button><button class="btn sm" data-apg="1" ${AD.page >= pages ? 'disabled' : ''}>Next</button></span></div></section></div>`;
+  };
+}
+async function adminCall(method, url, body) {
+  const r = await fetch('/api/admin/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Something went wrong.'); return d;
+}
+function adminForm(row) {
+  const r = row || { title: '', genre: '', platform: '', publisher: '', year: '', na: '', eu: '', jp: '', other: '' };
+  const sel = (id, list, cur) => `<select id="${id}" required><option value="">Choose…</option>${list.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+  const num = (id, l, v) => `<label class="af"><span>${l}</span><input id="${id}" type="number" min="0" max="1000" step="0.01" value="${v ?? ''}" placeholder="0.00"></label>`;
+  return `<div class="layer" data-aclose><div class="sheet wide" role="dialog" aria-label="${row ? 'Edit game' : 'Add game'}">
+    <button class="x" data-aclose aria-label="Close">×</button><h2>${row ? 'Edit game' : 'Add game'}</h2>
+    <form id="aform" data-id="${row ? row.id : ''}"><label class="af full"><span>Title</span><input id="a_title" value="${esc(r.title === '—' ? '' : r.title)}" maxlength="200" required></label>
+      <label class="af"><span>Platform</span>${sel('a_platform', OPTS.platforms, r.platform)}</label><label class="af"><span>Genre</span>${sel('a_genre', OPTS.genres, r.genre)}</label>
+      <label class="af"><span>Publisher</span><input id="a_publisher" list="a_pubs" value="${esc(r.publisher == null ? '' : r.publisher)}" maxlength="100" placeholder="Optional"><datalist id="a_pubs">${OPTS.publishers.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>
+      <label class="af"><span>Release year</span><input id="a_year" type="number" min="1970" max="2030" value="${r.year ?? ''}" placeholder="Optional"></label>
+      ${num('a_na', 'North America (M)', r.na)}${num('a_eu', 'Europe (M)', r.eu)}${num('a_jp', 'Japan (M)', r.jp)}${num('a_other', 'Other (M)', r.other)}
+      <p class="pm bad full" id="aerr" hidden></p>
+      <div class="full arow"><button type="button" class="btn" data-aclose>Cancel</button><button class="btn primary">${row ? 'Save changes' : 'Add game'}</button></div></form></div></div>`;
+}
+function adminLayer(html) {
+  let el = $('#admin-root'); if (!el) { el = document.createElement('div'); el.id = 'admin-root'; document.body.appendChild(el); }
+  el.innerHTML = html || ''; document.body.classList.toggle('noscroll', !!html);
+  const i = el.querySelector('#a_title'); if (i) i.focus();
+}
+document.addEventListener('click', async e => {
+  const t = e.target;
+  const ed = t.closest('[data-aedit]');
+  if (ed) { adminLayer(adminForm(ed.dataset.aedit === 'new' ? null : AD.rows.find(r => String(r.id) === ed.dataset.aedit))); return; }
+  if (t.closest('[data-aclose]') && (t.matches('.layer') || t.matches('.x') || t.matches('button'))) { adminLayer(''); return; }
+  const del = t.closest('[data-adel]');
+  if (del) {
+    if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Click again to delete'; setTimeout(() => { if (del.isConnected) { del.classList.remove('sure'); del.innerHTML = icon('trash', 14) + 'Delete'; } }, 3000); return; }
+    try { await adminCall('DELETE', 'releases/' + del.dataset.adel); AD.msg = { ok: true, text: 'Record deleted.' }; } catch (er) { AD.msg = { ok: false, text: er.message }; }
+    OPTS = null; render(true); return;
+  }
+  const pg = t.closest('[data-apg]');
+  if (pg) { AD.page = Math.max(1, AD.page + +pg.dataset.apg); AD.msg = null; render(true); return; }
+});
+document.addEventListener('submit', async e => {
+  const form = e.target.closest('#aform'); if (!form) return;
+  e.preventDefault();
+  const v = id => form.querySelector('#' + id).value, id = form.dataset.id;
+  const body = { title: v('a_title'), platform: v('a_platform'), genre: v('a_genre'), publisher: v('a_publisher'), year: v('a_year'), na: v('a_na'), eu: v('a_eu'), jp: v('a_jp'), other: v('a_other') };
+  try { await adminCall(id ? 'PUT' : 'POST', id ? 'releases/' + id : 'releases', body); }
+  catch (er) { const p = form.querySelector('#aerr'); p.textContent = er.message; p.hidden = false; return; }
+  adminLayer(''); AD.msg = { ok: true, text: id ? 'Changes saved.' : 'Game added.' }; if (!id) AD.page = 1; OPTS = null; render(true);
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'aq') return;
+  clearTimeout(timer); timer = setTimeout(() => { AD.q = e.target.value; AD.page = 1; AD.msg = null; render(true); }, 300);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#admin-root .layer')) adminLayer(''); });
+
 const NAV = [['/', 'Overview', 'dash', overview], ['/games', 'Games Explorer', 'game', gamesPage], ['/genres', 'Genre Analysis', 'shapes', genres], ['/platforms', 'Platform Analysis', 'monitor', platforms],
-  ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about]];
+  ['/publishers', 'Publisher Analytics', 'building', publishers], ['/regions', 'Regional Sales', 'globe', regions], ['/data', 'Data Explorer', 'table', dataPage], ['/about', 'About Dataset', 'info', about], ['/admin', 'Admin', 'lock', adminPage]];
 const AUTHR = { '/login': ['Log in', loginPage], '/register': ['Create account', registerPage] };
 function sidebarPill() {
   const ok = STATUS.records > 0;
