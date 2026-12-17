@@ -35,20 +35,33 @@ const AGG = `COUNT(*) games, ROUND(SUM(global_sales),2) sales, ROUND(AVG(global_
   ROUND(SUM(na_sales),2) na, ROUND(SUM(eu_sales),2) eu, ROUND(SUM(jp_sales),2) jp, ROUND(SUM(other_sales),2) other`;
 
 // ---------- accounts (email + password) ----------
-const udb = new Database(process.env.USERS_DB_PATH || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, 'data', 'x')), 'users.db'));
-udb.exec(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'user', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`);
+// Users live in Turso (free cloud SQLite) when TURSO_DATABASE_URL is set; otherwise in a local file.
+let U;
+if (process.env.TURSO_DATABASE_URL) {
+  const c = require('@libsql/client').createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
+  const row = (r, i) => Object.fromEntries(r.columns.map((k, j) => [k, r.rows[i][j]]));
+  U = {
+    async get(sql, args = []) { const r = await c.execute({ sql, args }); return r.rows.length ? row(r, 0) : undefined; },
+    async run(sql, args = []) { const r = await c.execute({ sql, args }); return { lastInsertRowid: Number(r.lastInsertRowid) }; },
+  };
+} else {
+  const d = new Database(process.env.USERS_DB_PATH || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, 'data', 'x')), 'users.db'));
+  U = { async get(sql, args = []) { return d.prepare(sql).get(...args); }, async run(sql, args = []) { return d.prepare(sql).run(...args); } };
+}
+const usersReady = U.run(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).catch(e => { console.error('users DB error:', e.message); process.exit(1); });
+const ah = fn => (req, res, next) => usersReady.then(() => fn(req, res, next)).catch(next);
 const SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 const sign = v => crypto.createHmac('sha256', SECRET).update(v).digest('hex');
 const COOKIE = 'gs_session', TTL = 30 * 24 * 3600 * 1000;
 function cookies(req) { return Object.fromEntries(String(req.headers.cookie || '').split(';').map(c => c.trim().split(/=(.*)/s).slice(0, 2)).filter(p => p[0])); }
-function sessionUser(req) {
+async function sessionUser(req) {
   const [id, exp, sig] = String(cookies(req)[COOKIE] || '').split('.');
   if (!id || !exp || !sig || Date.now() > +exp) return null;
   const want = Buffer.from(sign(id + '.' + exp)), got = Buffer.from(sig);
   if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return null;
-  return udb.prepare('SELECT id, email, name, role, created, (hash != \'\') AS has_pw FROM users WHERE id = ?').get(+id) || null;
+  return await U.get('SELECT id, email, name, role, created, (hash != \'\') AS has_pw FROM users WHERE id = ?', [+id]) || null;
 }
 function setSession(req, res, id) {
   const exp = Date.now() + TTL, v = id + '.' + exp;
@@ -62,53 +75,53 @@ function throttled(req) {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const pub = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, created: u.created, has_pw: u.has_pw != null ? !!u.has_pw : !!u.hash });
 const json = express.json({ limit: '10kb' });
-app.get('/api/auth/me', (req, res) => res.json({ user: sessionUser(req) && pub(sessionUser(req)) }));
-app.post('/api/auth/register', json, (req, res) => {
+app.get('/api/auth/me', ah(async (req, res) => { const u = await sessionUser(req); res.json({ user: u && pub(u) }); }));
+app.post('/api/auth/register', json, ah(async (req, res) => {
   if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
   const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
   if (!EMAIL.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
   if (pw.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-  if (udb.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'An account with this email already exists.' });
-  const salt = crypto.randomBytes(16).toString('hex'), first = udb.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
+  if (await U.get('SELECT 1 FROM users WHERE email = ?', [email])) return res.status(409).json({ error: 'An account with this email already exists.' });
+  const salt = crypto.randomBytes(16).toString('hex'), first = (await U.get('SELECT COUNT(*) n FROM users')).n === 0;
   const name = (String(req.body.name || '').trim() || email.split('@')[0]).slice(0, 40);
-  const id = udb.prepare('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)').run(email, name, salt, hashPw(pw, salt), first ? 'admin' : 'user').lastInsertRowid;
+  const id = (await U.run('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)', [email, name, salt, hashPw(pw, salt), first ? 'admin' : 'user'])).lastInsertRowid;
   setSession(req, res, id);
-  res.json({ user: pub(udb.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
-});
-app.post('/api/auth/login', json, (req, res) => {
+  res.json({ user: pub(await U.get('SELECT * FROM users WHERE id = ?', [id])) });
+}));
+app.post('/api/auth/login', json, ah(async (req, res) => {
   if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
   const email = String(req.body.email || '').trim().toLowerCase(), pw = String(req.body.password || '');
-  const u = udb.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const u = await U.get('SELECT * FROM users WHERE email = ?', [email]);
   const ok = u && u.hash && crypto.timingSafeEqual(Buffer.from(hashPw(pw, u.salt)), Buffer.from(u.hash));
   if (!ok) return res.status(401).json({ error: u && !u.hash ? 'This account uses Google sign-in. Use the Google button.' : 'Incorrect email or password.' });
   setSession(req, res, u.id);
   res.json({ user: pub(u) });
-});
-app.post('/api/auth/profile', json, (req, res) => {
-  const u = sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
+}));
+app.post('/api/auth/profile', json, ah(async (req, res) => {
+  const u = await sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
   const name = String(req.body.name || '').trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: 'Name cannot be empty.' });
-  udb.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, u.id);
-  res.json({ user: pub(udb.prepare('SELECT *, 1 AS dummy FROM users WHERE id = ?').get(u.id)) });
-});
-app.post('/api/auth/password', json, (req, res) => {
-  const u = sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
+  await U.run('UPDATE users SET name = ? WHERE id = ?', [name, u.id]);
+  res.json({ user: pub(await U.get('SELECT *, 1 AS dummy FROM users WHERE id = ?', [u.id])) });
+}));
+app.post('/api/auth/password', json, ah(async (req, res) => {
+  const u = await sessionUser(req); if (!u) return res.status(401).json({ error: 'Please sign in.' });
   if (throttled(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const row = udb.prepare('SELECT * FROM users WHERE id = ?').get(u.id), cur = String(req.body.current || ''), pw = String(req.body.password || '');
+  const row = await U.get('SELECT * FROM users WHERE id = ?', [u.id]), cur = String(req.body.current || ''), pw = String(req.body.password || '');
   if (row.hash && !crypto.timingSafeEqual(Buffer.from(hashPw(cur, row.salt)), Buffer.from(row.hash))) return res.status(401).json({ error: 'Current password is incorrect.' });
   if (pw.length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters.' });
   const salt = crypto.randomBytes(16).toString('hex');
-  udb.prepare('UPDATE users SET salt = ?, hash = ? WHERE id = ?').run(salt, hashPw(pw, salt), u.id);
+  await U.run('UPDATE users SET salt = ?, hash = ? WHERE id = ?', [salt, hashPw(pw, salt), u.id]);
   res.json({ ok: true });
-});
+}));
 app.post('/api/auth/logout', (req, res) => { res.append('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`); res.json({ ok: true }); });
 
 // ---------- Google sign-in ----------
 const GID = process.env.GOOGLE_CLIENT_ID, GSEC = process.env.GOOGLE_CLIENT_SECRET;
 const baseUrl = req => (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-function newUser(email, name, salt, hash) {
-  const first = udb.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
-  return udb.prepare('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)').run(email, name.slice(0, 40), salt, hash, first ? 'admin' : 'user').lastInsertRowid;
+async function newUser(email, name, salt, hash) {
+  const first = (await U.get('SELECT COUNT(*) n FROM users')).n === 0;
+  return (await U.run('INSERT INTO users (email, name, salt, hash, role) VALUES (?,?,?,?,?)', [email, name.slice(0, 40), salt, hash, first ? 'admin' : 'user'])).lastInsertRowid;
 }
 app.get('/api/auth/config', (_req, res) => res.json({ google: !!(GID && GSEC) }));
 
@@ -119,7 +132,7 @@ app.get('/api/auth/google', (req, res) => {
   res.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: GID, redirect_uri: baseUrl(req) + '/api/auth/google/callback',
     response_type: 'code', scope: 'openid email profile', state, prompt: 'select_account' }));
 });
-app.get('/api/auth/google/callback', async (req, res) => {
+app.get('/api/auth/google/callback', ah(async (req, res) => {
   const fail = m => res.redirect('/login?error=' + encodeURIComponent(m));
   try {
     if (!req.query.code || !req.query.state || req.query.state !== cookies(req).gs_oauth) return fail('Google sign-in failed. Please try again.');
@@ -130,13 +143,15 @@ app.get('/api/auth/google/callback', async (req, res) => {
     const info = await (await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: 'Bearer ' + tok.access_token } })).json();
     const email = String(info.email || '').toLowerCase();
     if (!email || info.email_verified === false) return fail('Your Google email is not verified.');
-    let u = udb.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    const id = u ? u.id : newUser(email, info.name || email.split('@')[0], '', '');
+    let u = await U.get('SELECT * FROM users WHERE email = ?', [email]);
+    const id = u ? u.id : await newUser(email, info.name || email.split('@')[0], '', '');
     res.append('Set-Cookie', 'gs_oauth=; Path=/; HttpOnly; Max-Age=0');
     setSession(req, res, id);
     res.redirect('/');
   } catch { fail('Google sign-in failed. Please try again.'); }
-});
+}));
+
+app.use('/api/auth', (err, _req, res, _next) => { console.error(err.message); res.status(500).json({ error: 'Server error. Please try again.' }); });
 
 // ---------- read API ----------
 app.get('/api/status', (_req, res) => res.json({ records: one('SELECT COUNT(*) n FROM game_releases').n }));

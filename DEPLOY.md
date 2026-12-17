@@ -19,3 +19,7 @@ The site works without any of these. Add them to switch features on.
 
 ### Keeping accounts after restarts
 Free Render wipes the disk on every restart/deploy. To keep accounts (and imported data), use a paid plan, add a Disk mounted at `/var/data`, and set `USERS_DB_PATH=/var/data/users.db` (and `DB_PATH=/var/data/vgsales.db`, copying the bundled DB there once).
+
+## Keep accounts forever (free): Turso
+Set two environment variables on Render: `TURSO_DATABASE_URL` (libsql://...) and `TURSO_AUTH_TOKEN`.
+Accounts are then stored in Turso and survive restarts and redeploys. Without them, a local file is used (lost on free Render restarts).
