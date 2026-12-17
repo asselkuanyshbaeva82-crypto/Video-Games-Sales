@@ -43,11 +43,12 @@ if (process.env.TURSO_DATABASE_URL) {
   const row = (r, i) => Object.fromEntries(r.columns.map((k, j) => [k, r.rows[i][j]]));
   U = {
     async get(sql, args = []) { const r = await c.execute({ sql, args }); return r.rows.length ? row(r, 0) : undefined; },
+    async all(sql, args = []) { const r = await c.execute({ sql, args }); return r.rows.map((_, i) => row(r, i)); },
     async run(sql, args = []) { const r = await c.execute({ sql, args }); return { lastInsertRowid: Number(r.lastInsertRowid) }; },
   };
 } else {
   const d = new Database(process.env.USERS_DB_PATH || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, 'data', 'x')), 'users.db'));
-  U = { async get(sql, args = []) { return d.prepare(sql).get(...args); }, async run(sql, args = []) { return d.prepare(sql).run(...args); } };
+  U = { async get(sql, args = []) { return d.prepare(sql).get(...args); }, async all(sql, args = []) { return d.prepare(sql).all(...args); }, async run(sql, args = []) { return d.prepare(sql).run(...args); } };
 }
 const usersReady = U.run(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'user', created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).catch(e => { console.error('users DB error:', e.message); process.exit(1); });
@@ -156,6 +157,8 @@ app.use('/api/auth', (err, _req, res, _next) => { console.error(err.message); re
 
 // ---------- read API (data never changes at runtime, so responses are cached) ----------
 const cache = new Map();
+let replayed = Promise.resolve(); // set below: resolves once journaled admin edits are re-applied
+app.use('/api', (_req, _res, next) => replayed.then(() => next()));
 app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/auth') || req.path.startsWith('/admin') || req.path === '/export.csv') return next();
   const key = req.originalUrl, hit = cache.get(key);
@@ -341,8 +344,8 @@ const saveRelease = db.transaction((c, id) => {
   db.prepare('DELETE FROM publishers WHERE publisher_id NOT IN (SELECT publisher_id FROM game_releases WHERE publisher_id IS NOT NULL)').run();
   return id;
 });
-const adminSend = (res, fn) => {
-  try { const out = fn(); cache.clear(); res.json(out); }
+const adminSend = async (res, run) => {
+  try { const { out, op } = run(); cache.clear(); await logOp(op); res.json(out); }
   catch (e) {
     if (e.code === 400 || e.code === 404) return res.status(e.code).json({ error: e.message });
     if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return res.status(409).json({ error: 'This game already exists for that platform and year.' });
@@ -352,19 +355,39 @@ const adminSend = (res, fn) => {
 app.get('/api/admin/releases', (req, res) => {
   const page = Math.max(1, num(req.query.page, 1)), per = 15, q = String(req.query.q || '').trim();
   const where = q ? 'WHERE title LIKE ? OR publisher LIKE ?' : '', p = q ? [`%${q}%`, `%${q}%`] : [];
-  res.json({ total: one(`SELECT COUNT(*) n FROM ${V} ${where}`, ...p).n, page, per,
+  res.json({ persistent: !!process.env.TURSO_DATABASE_URL, total: one(`SELECT COUNT(*) n FROM ${V} ${where}`, ...p).n, page, per,
     rows: all(`SELECT release_id id, sales_rank, title, genre, platform, publisher, release_year year, na_sales na, eu_sales eu, jp_sales jp, other_sales other, global_sales FROM ${V} ${where} ORDER BY release_id DESC LIMIT ? OFFSET ?`, ...p, per, (page - 1) * per) });
 });
-app.post('/api/admin/releases', json, (req, res) => adminSend(res, () => ({ id: saveRelease(cleanRelease(req.body)) })));
-app.put('/api/admin/releases/:id', json, (req, res) => adminSend(res, () => ({ id: saveRelease(cleanRelease(req.body), +req.params.id) })));
-app.delete('/api/admin/releases/:id', (req, res) => adminSend(res, () => db.transaction(id => {
+app.post('/api/admin/releases', json, (req, res) => adminSend(res, () => { const c = cleanRelease(req.body); return { out: { id: saveRelease(c) }, op: { t: 'save', c, id: null } }; }));
+app.put('/api/admin/releases/:id', json, (req, res) => adminSend(res, () => { const c = cleanRelease(req.body), id = +req.params.id; return { out: { id: saveRelease(c, id) }, op: { t: 'save', c, id } }; }));
+const deleteRelease = db.transaction(id => {
   if (!one('SELECT 1 x FROM game_releases WHERE release_id = ?', id)) throw Object.assign(new Error('Record not found.'), { code: 404 });
   db.prepare('DELETE FROM regional_sales WHERE release_id = ?').run(id);
   db.prepare('DELETE FROM game_releases WHERE release_id = ?').run(id);
   db.prepare('DELETE FROM games WHERE game_id NOT IN (SELECT game_id FROM game_releases)').run();
   db.prepare('DELETE FROM publishers WHERE publisher_id NOT IN (SELECT publisher_id FROM game_releases WHERE publisher_id IS NOT NULL)').run();
-  return { ok: true };
-})(+req.params.id)));
+});
+app.delete('/api/admin/releases/:id', (req, res) => adminSend(res, () => { const id = +req.params.id; deleteRelease(id); return { out: { ok: true }, op: { t: 'del', id } }; }));
+
+// Admin edits are journaled in the users database (Turso keeps it across restarts) and replayed onto the bundled
+// data at startup, so they survive redeploys even though vgsales.db itself is reset by the host.
+const setApplied = n => db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('admin_applied', ?)").run(String(n));
+async function logOp(op) {
+  try { const r = await U.run('INSERT INTO admin_ops (op) VALUES (?)', [JSON.stringify(op)]); setApplied(r.lastInsertRowid); }
+  catch (e) { console.error('could not journal admin edit:', e.message); }
+}
+replayed = usersReady.then(async () => {
+  try {
+    await U.run('CREATE TABLE IF NOT EXISTS admin_ops (id INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL)');
+    const last = +(one("SELECT value FROM app_meta WHERE key = 'admin_applied'") || {}).value || 0;
+    const ops = await U.all('SELECT id, op FROM admin_ops WHERE id > ? ORDER BY id', [last]);
+    for (const o of ops) {
+      try { const op = JSON.parse(o.op); if (op.t === 'save') saveRelease(op.c, op.id ?? null); else if (op.t === 'del') deleteRelease(op.id); }
+      catch (e) { console.error('skipped admin edit', o.id, e.message); }
+    }
+    if (ops.length) { setApplied(ops[ops.length - 1].id); cache.clear(); console.log(`replayed ${ops.length} admin edit(s)`); }
+  } catch (e) { console.error('admin journal unavailable:', e.message); }
+});
 
 // ---------- static frontend ----------
 app.get('/vendor/chart.js', (_req, res) => res.sendFile(path.join(__dirname, 'node_modules', 'chart.js', 'dist', 'chart.umd.js'), { maxAge: '7d' }));

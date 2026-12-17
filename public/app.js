@@ -400,7 +400,7 @@ async function adminPage() {
     const pages = Math.max(1, Math.ceil(d.total / d.per));
     app.innerHTML = '<div class="page">' + head('Admin', 'Add, edit and delete game records. Every chart and total updates immediately.',
       `<button class="btn primary" data-aedit="new">${icon('userplus', 16)}Add game</button>`) +
-      `<div class="warn">${icon('info', 18)}<span>Records are stored in the server database. On free hosting the database is restored to the original when the server redeploys or restarts.</span></div>
+      `<div class="warn">${icon('info', 18)}<span>${d.persistent ? 'Every change is saved permanently: edits are journaled in the cloud database and re-applied automatically after any restart or redeploy.' : 'Changes are kept only until the server restarts or redeploys (no cloud database is configured).'}</span></div>
       ${AD.msg ? `<div class="warn ${AD.msg.ok ? 'okm' : 'badm'}">${icon(AD.msg.ok ? 'info' : 'alert', 18)}<span>${esc(AD.msg.text)}</span></div>` : ''}
       <section class="card tcard"><div class="ttools"><label class="search">${icon('search', 16)}<input id="aq" type="search" placeholder="Search title or publisher..." value="${esc(AD.q)}"></label>
       <span class="muted">${f(d.total, 0)} records</span></div>
