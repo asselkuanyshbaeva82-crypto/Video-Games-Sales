@@ -275,10 +275,11 @@ async function about() {
   const reg = { NA_Sales: 0, EU_Sales: 1, JP_Sales: 2, Other_Sales: 3 };
   const cov = (miss) => a.records ? Math.max(0, 100 - miss / a.records * 100) : 0;
   const covRow = (l, miss, c) => `<div class="cov" style="--c:${c}"><span>${l}</span><div class="covbar"><i style="width:${cov(miss)}%"></i></div><b>${pct(cov(miss))}</b><small>${f(miss, 0)} missing</small></div>`;
-  const nt = ['p', 'b', 'o', 'c'];
+  const nt = ['p', 'b', 'o', 'c', 'p'];
   const notes = [['info', 'Missing is not zero', 'A blank cell in the source file (mostly release year and publisher) is stored as an empty value. A sales value of 0.00 means the title genuinely recorded no sales in that market.'],
     ['sliders', 'Rounded regional totals', 'Regional totals may differ slightly from the global column because the original file rounds each figure independently.'],
     ['game', 'Coverage', 'The dataset only includes titles that sold more than 100,000 copies, so indie and digital-only releases are underrepresented.'],
+    ['alert', 'Years covered', 'Data runs up to 2016. Records dated 2017 and 2020 are incomplete or erroneous, so they are left out of the year filter, the year charts and platform lifespans. Two Nintendo DS records with impossible years (1985 and 2020) are excluded as well — DS launched in 2004.'],
     ['table', 'Computed on request', 'Every statistic is computed on request from the stored records — totals, averages and shares are aggregated server-side, never hardcoded.']];
   return () => {
     app.innerHTML = '<div class="page">' + head('About the Dataset', 'Everything in GameScope is computed from one public dataset — here is exactly what it contains.') +

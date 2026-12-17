@@ -9,6 +9,8 @@ db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)'
 
 const app = express();
 app.set('trust proxy', 1);
+const YEAR_OK = "release_year BETWEEN 1980 AND 2016";
+const LIFE_OK = "release_year <= 2016 AND NOT (platform = 'DS' AND release_year < 2004)";
 const V = 'v_release_sales';
 const num = (v, d) => (v !== undefined && v !== '' && Number.isFinite(+v) ? +v : d);
 const all = (sql, ...p) => db.prepare(sql).all(...p);
@@ -140,7 +142,7 @@ app.get('/api/auth/google/callback', async (req, res) => {
 app.get('/api/status', (_req, res) => res.json({ records: one('SELECT COUNT(*) n FROM game_releases').n }));
 
 app.get('/api/filters', (_req, res) => {
-  const rows = all(`SELECT DISTINCT platform, genre, publisher, release_year y FROM ${V}`);
+  const rows = all(`SELECT DISTINCT platform, genre, publisher, CASE WHEN ${YEAR_OK} THEN release_year END y FROM ${V}`);
   const uniq = (k, cmp) => [...new Set(rows.map(r => r[k]).filter(v => v != null))].sort(cmp);
   res.json({
     years: uniq('y', (a, b) => b - a),
@@ -152,7 +154,7 @@ app.get('/api/filters', (_req, res) => {
 
 app.get('/api/summary', (req, res) => {
   const { where, params } = W(req.query);
-  const yr = W(req.query, ['release_year IS NOT NULL']);
+  const yr = W(req.query, [YEAR_OK]);
   const t = one(`SELECT COUNT(*) games, ROUND(COALESCE(SUM(global_sales),0),2) sales,
                  COUNT(DISTINCT publisher) publishers, COUNT(DISTINCT platform) platforms FROM ${V} ${where}`, ...params);
   res.json({
@@ -170,7 +172,7 @@ app.get('/api/genres', (req, res) => {
   const top = rows.slice(0, 5).map(r => r.name);
   let byYear = [];
   if (top.length) {
-    const w = W(req.query, ['release_year IS NOT NULL', `genre ${IN(top)}`], top);
+    const w = W(req.query, [YEAR_OK, `genre ${IN(top)}`], top);
     byYear = all(`SELECT release_year year, genre name, ROUND(SUM(global_sales),2) sales FROM ${V} ${w.where}
                   GROUP BY release_year, genre ORDER BY release_year`, ...w.params);
   }
@@ -180,14 +182,14 @@ app.get('/api/genres', (req, res) => {
 app.get('/api/platforms', (req, res) => {
   const q = { ...req.query }; delete q.platform;
   const { where, params } = W(q);
-  const rows = all(`SELECT platform name, manufacturer, MIN(release_year) first, MAX(release_year) last, ${AGG}
+  const rows = all(`SELECT platform name, manufacturer, MIN(CASE WHEN ${LIFE_OK} THEN release_year END) first, MAX(CASE WHEN ${LIFE_OK} THEN release_year END) last, ${AGG}
                     FROM ${V} ${where} GROUP BY platform ORDER BY sales DESC`, ...params);
   const names = rows.map(r => r.name);
   let compare = String(req.query.compare || '').split(',').filter(x => names.includes(x)).slice(0, 4);
   if (!compare.length) compare = names.slice(0, 4);
   let trend = [];
   if (compare.length) {
-    const w = W(q, ['release_year IS NOT NULL', `platform ${IN(compare)}`], compare);
+    const w = W(q, [YEAR_OK, `platform ${IN(compare)}`], compare);
     trend = all(`SELECT release_year year, platform name, ROUND(SUM(global_sales),2) sales FROM ${V} ${w.where}
                  GROUP BY release_year, platform ORDER BY release_year`, ...w.params);
   }
@@ -210,7 +212,7 @@ app.get('/api/regions', (req, res) => {
   const region = RCOL[req.query.region] ? req.query.region : 'NA';
   const col = RCOL[region];
   const { where, params } = W(req.query);
-  const yr = W(req.query, ['release_year IS NOT NULL']);
+  const yr = W(req.query, [YEAR_OK]);
   const totals = one(`SELECT ROUND(COALESCE(SUM(na_sales),0),2) NA, ROUND(COALESCE(SUM(eu_sales),0),2) EU,
                       ROUND(COALESCE(SUM(jp_sales),0),2) JP, ROUND(COALESCE(SUM(other_sales),0),2) Other FROM ${V} ${where}`, ...params);
   const top = (dim, n) => all(`SELECT ${dim} name, ROUND(SUM(${col}),2) sales FROM ${V} ${where} GROUP BY ${dim} ORDER BY sales DESC LIMIT ${n}`, ...params);
